@@ -6,7 +6,12 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const { Server } = require("socket.io");
 
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+require("dotenv").config({
+  path: process.env.DOTENV_CONFIG_PATH || path.join(__dirname, ".env"),
+  // Production deployments must not inherit a stale NODE_ENV/JWT_SECRET from
+  // an interactive shell. In dev/test, explicit process env wins.
+  override: process.env.NODE_ENV === "production",
+});
 
 const authRoutes = require("./routes/auth");
 const messageRoutes = require("./routes/messages");
