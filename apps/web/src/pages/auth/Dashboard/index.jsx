@@ -126,8 +126,7 @@ export default function Dashboard() {
     navigate("/login");
   };
 
-  const canUseCrm =
-    user?.access?.canAccessCrm === true || user?.role === "admin";
+  const canUseCrm = user?.access?.canAccessCrm === true;
 
   const handleOpenCrm = async () => {
     if (crmLoading) return;

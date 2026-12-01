@@ -35,8 +35,7 @@ export default function Login() {
   const [copied, setCopied] = useState(false);
   const navigate = useNavigate();
 
-  const canUseCrm = (user) =>
-    user?.access?.canAccessCrm === true || user?.role === "admin";
+  const canUseCrm = (user) => user?.access?.canAccessCrm === true;
 
   const performLogin = async (email, password) => {
     setLoading(true);
