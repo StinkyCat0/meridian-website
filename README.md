@@ -66,10 +66,9 @@ Neither bridge is required to run the site. See [docs/INTEGRATION.md](docs/INTEG
 ## Website login
 
 `/login` remains the Meridian website identity form: it posts to `POST /api/auth/login`, so MongoDB
-users, bcrypt hashes, JWT expiry, lockouts, and verification work exactly as before. The UI now
-matches the CRM sign-in surface. After a successful sign-in, a verified account with
-`access.canAccessCrm` is redirected through the one-time CRM handoff; customers continue to
-`/dashboard`.
+users, bcrypt hashes, JWT expiry, lockouts, and verification work exactly as before. After a
+successful sign-in, a verified account with `access.canAccessCrm` is redirected through the
+one-time CRM handoff; customers continue to `/dashboard`. This is the only CRM sign-in page.
 
 For local development, `npm run seed:demo -w @meridian/website-api` creates
 `demo@meridian.studio` / `Meridian2026!` (admin, CRM access) and `member@meridian.studio` /

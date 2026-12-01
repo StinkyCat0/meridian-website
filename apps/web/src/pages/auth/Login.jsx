@@ -3,16 +3,9 @@
 // Staff with CRM access are handed to the CRM with a one-time code; customers
 // continue to the website dashboard.
 import React, { useState } from "react";
-import {
-  ArrowRight,
-  Copy,
-  ExternalLink,
-  Lock,
-  Mail,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowRight, Copy, Lock, Mail, ShieldCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { CRM_URL, apiUrl, requestCrmHandoff } from "../../lib/api";
+import { apiUrl, requestCrmHandoff } from "../../lib/api";
 import AuthShell from "./AuthShell";
 
 // Dev-only convenience. Vite replaces import.meta.env.DEV with false in a
@@ -224,14 +217,6 @@ export default function Login() {
             >
               Forgot password?
             </button>
-            {CRM_URL && (
-              <a
-                href={`${CRM_URL}/login`}
-                className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-stone-500 transition-colors hover:text-stone-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 ${LINK_FOCUS}`}
-              >
-                CRM sign-in <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
           </div>
 
           {error && (
