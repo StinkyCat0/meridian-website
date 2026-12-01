@@ -43,6 +43,10 @@ development data to production traffic, so `apps/api/server.js` refuses to start
 It prints `Refusing to bind a local Mongo API to live port 2000; use PORT=2100.` and exits with
 status 1. Only set `ALLOW_LOCAL_PORT_2000=1` on a machine that has no production API.
 
+Separately, `NODE_ENV=production` with a `127.0.0.1`/`localhost` `MONGO_URI` refuses to start:
+`Refusing to start production API with a localhost MONGO_URI; use the managed cluster URI.` This
+prevents a production process from silently using the development database.
+
 Local setup:
 
 ```bash
@@ -50,7 +54,7 @@ Local setup:
 PORT=2100
 MONGO_URI=mongodb://127.0.0.1:27017/meridian
 
-# apps/web/.env.local (Vite dev proxy target; defaults to port 2000 without it)
+# apps/web/.env.development.local (Vite dev proxy target; defaults to 2100)
 VITE_API_PROXY_TARGET=http://127.0.0.1:2100
 ```
 
