@@ -29,6 +29,35 @@ dynamic paths to `127.0.0.1:2000`.
 The tunnel itself (credentials, ingress rules, DNS) is managed outside this repository. Do not commit
 tunnel credentials or Cloudflare API tokens.
 
+## Local development (never port 2000)
+
+Port **2000** belongs to the PM2-managed production API on the live host and must never be used by a
+local Mongo-backed dev process. A local API that takes 2000 either fails to bind or, worse, serves
+development data to production traffic, so `apps/api/server.js` refuses to start when:
+
+- `NODE_ENV` is not `production`, and
+- `PORT` is 2000, and
+- `MONGO_URI` points at a local MongoDB (`mongodb://127.0.0.1` or `mongodb://localhost`), and
+- `ALLOW_LOCAL_PORT_2000` is not `1`.
+
+It prints `Refusing to bind a local Mongo API to live port 2000; use PORT=2100.` and exits with
+status 1. Only set `ALLOW_LOCAL_PORT_2000=1` on a machine that has no production API.
+
+Local setup:
+
+```bash
+# apps/api/.env
+PORT=2100
+MONGO_URI=mongodb://127.0.0.1:27017/meridian
+
+# apps/web/.env.local (Vite dev proxy target; defaults to port 2000 without it)
+VITE_API_PROXY_TARGET=http://127.0.0.1:2100
+```
+
+`apps/web/vite.config.js` proxies `/api`, `/socket.io` and `/uploads` to
+`VITE_API_PROXY_TARGET`, so the browser still uses same-origin URLs. Do not point it at the
+production port on a host that serves the live site.
+
 ## Prerequisites
 
 - Node.js 22 (`node -v` must report v22.x) and npm.
@@ -177,6 +206,10 @@ then target `127.0.0.1:80` explicitly.
   the shared map, disables proxy buffering, and allows long idle connections. `/uploads/` is
   proxy-only with no directory listing. The live host previously lacked the Socket.IO and uploads
   locations, which broke chat and attachments; both are required.
+- **Studio API is not public.** `location ^~ /api/studio { return 404; }` sits ahead of the `^~ /api/`
+  prefix in both listeners (the single `server` block serves port 80 and 443). The CRM's Studio
+  surfaces call `/api/studio/*` server-to-server over loopback; never expose that path publicly, and
+  keep the block when editing the API locations.
 - **Client address.** nginx sends exactly one `X-Forwarded-For` value, normalized from
   `CF-Connecting-IP` on the tunnel listener or `$remote_addr` on 443. The API trusts exactly one
   proxy hop (`TRUST_PROXY=1`). Never expose the loopback listener to untrusted networks, or

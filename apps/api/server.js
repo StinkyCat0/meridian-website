@@ -159,6 +159,25 @@ async function start() {
 }
 
 if (require.main === module) {
+  // Port 2000 is reserved for the PM2-managed production API. A local dev
+  // process pointing at a local Mongo instance must not take it (and silently
+  // serve production traffic from a dev database). Use PORT=2100 instead.
+  const localMongo = /^mongodb:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(
+    process.env.MONGO_URI || "",
+  );
+  const requestedPort = Number.parseInt(process.env.PORT || "2000", 10);
+  if (
+    process.env.NODE_ENV !== "production" &&
+    requestedPort === 2000 &&
+    localMongo &&
+    process.env.ALLOW_LOCAL_PORT_2000 !== "1"
+  ) {
+    console.error(
+      "Refusing to bind a local Mongo API to live port 2000; use PORT=2100.",
+    );
+    process.exit(1);
+  }
+
   start().catch((error) => {
     console.error("Failed to start API:", error.message);
     process.exit(1);

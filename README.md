@@ -23,18 +23,29 @@ Requirements: Node.js 22+ and MongoDB running locally.
 npm install
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
-# edit apps/api/.env: set MONGO_URI and a 32+ character JWT_SECRET
+# edit apps/api/.env: set MONGO_URI, a 32+ character JWT_SECRET, and PORT=2100
+# (port 2000 belongs to the PM2 production API)
+# also set in apps/web/.env.local:
+#   VITE_API_PROXY_TARGET=http://127.0.0.1:2100
 npm run dev
 ```
 
 - Web: http://localhost:5173
-- API: http://localhost:2000/api
-- Health: http://localhost:2000/api/health
+- API: http://localhost:2100/api
+- Health: http://localhost:2100/api/health
 - Tests: `npm test` (uses `TEST_MONGO_URI`, defaults to a disposable local database)
 
-Vite proxies `/api`, `/socket.io`, and `/uploads` to the API in development. Production serves the
-built SPA from nginx and proxies the same paths to the API, so the browser uses same-origin URLs and
-no CORS or API host needs to be configured.
+**Port 2000 is reserved for the PM2-managed production API.** A local Mongo-backed dev process must
+never bind it. `apps/api/server.js` refuses to start when `NODE_ENV` is not `production`, `PORT` is
+2000 and `MONGO_URI` points at a local MongoDB (`ALLOW_LOCAL_PORT_2000=1` overrides, and should not
+be used on a host that also serves production). Run the local API on `PORT=2100` and point Vite at
+it with `VITE_API_PROXY_TARGET=http://127.0.0.1:2100`.
+
+Vite proxies `/api`, `/socket.io`, and `/uploads` to the API in development (target overridable via
+`VITE_API_PROXY_TARGET`). Production serves the built SPA from nginx and proxies the same paths to
+the API, so the browser uses same-origin URLs and no CORS or API host needs to be configured.
+nginx returns `404` for the public `/api/studio` path: the Studio service API is server-to-server
+only and is called by the CRM over loopback.
 
 ## The login boundary
 
@@ -81,18 +92,30 @@ npm run seed:demo
 The seed is idempotent and refuses `NODE_ENV=production` or a non-local MongoDB unless
 `SEED_DEMO_ALLOW_REMOTE=1`.
 
+Production must use a managed MongoDB URI with TLS, a dedicated `readWrite` user on the `meridian`
+database, and a provider IP allowlist. Set it in `apps/api/.env` with mode 600; never commit it.
+Verify without printing the URI:
+
+```bash
+NODE_ENV=production npm run verify:mongo -w @meridian/website-api
+```
+
+The script rejects localhost and non-TLS production URIs, then pings the database. Take a provider
+snapshot before the first write. Do not run the demo seed against production.
+
 ## Commands
 
-| Command             | Use                                              |
-| ------------------- | ------------------------------------------------ |
-| `npm run dev`       | API and Vite in watch mode.                      |
-| `npm run build`     | Production web build in `apps/web/dist`.         |
-| `npm start`         | Start the API from `apps/api`.                   |
-| `npm test`          | API tests against a disposable MongoDB database. |
-| `npm run seed:demo` | Local-only idempotent demo data for Studio.      |
-| `npm run lint`      | ESLint over the web app.                         |
-| `npm run verify`    | Lint, API tests, and the web build in one gate.  |
-| `npm run deploy`    | Build, publish to nginx, restart the API.        |
+| Command                | Use                                              |
+| ---------------------- | ------------------------------------------------ |
+| `npm run dev`          | API and Vite in watch mode.                      |
+| `npm run build`        | Production web build in `apps/web/dist`.         |
+| `npm start`            | Start the API from `apps/api`.                   |
+| `npm test`             | API tests against a disposable MongoDB database. |
+| `npm run seed:demo`    | Local-only idempotent demo data for Studio.      |
+| `npm run verify:mongo` | Safe production Mongo host/auth/TLS/ping check.  |
+| `npm run lint`         | ESLint over the web app.                         |
+| `npm run verify`       | Lint, API tests, and the web build in one gate.  |
+| `npm run deploy`       | Build, publish to nginx, restart the API.        |
 
 ## Safety
 
