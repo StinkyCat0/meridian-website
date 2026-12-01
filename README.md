@@ -93,8 +93,15 @@ The seed is idempotent and refuses `NODE_ENV=production` or a non-local MongoDB 
 `SEED_DEMO_ALLOW_REMOTE=1`.
 
 Production must use a managed MongoDB URI with TLS, a dedicated `readWrite` user on the `meridian`
-database, and a provider IP allowlist. Set it in `apps/api/.env` with mode 600; never commit it.
-Verify without printing the URI:
+database, and a provider IP allowlist. Set it without echoing it or writing shell history:
+
+```bash
+scripts/set-mongo-uri.sh   # prompts with hidden input, rewrites apps/api/.env mode 600
+```
+
+The script replaces only the `MONGO_URI` line. Never paste the URI into chat, an issue, a commit, or
+a command line. Allowlist the host's current egress IP (`66.253.149.97` at the time of writing; check
+`curl -fsS https://api.ipify.org`) in the database provider. Verify without printing the URI:
 
 ```bash
 NODE_ENV=production npm run verify:mongo -w @meridian/website-api
