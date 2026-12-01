@@ -19,6 +19,9 @@
 # nginx is the only public listener; this script never edits nginx config and
 # never invokes sudo.
 set -euo pipefail
+# Some automation shells export a lowercase `uid`; PM2 forwards it to
+# child_process.spawn, whose options.uid must be numeric.
+unset uid
 # Vite/npm inherit the caller's umask; never publish unreadable files.
 umask 022
 
