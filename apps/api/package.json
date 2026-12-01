@@ -10,6 +10,7 @@
     "dev": "nodemon server.js",
     "seed:admin": "node scripts/seed-admin.js",
     "seed:demo": "node scripts/seed-demo.js",
+    "verify:mongo": "node scripts/verify-mongo.js",
     "test": "node --test --test-concurrency=1 \"test/*.test.js\""
   },
   "engines": {
