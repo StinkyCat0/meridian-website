@@ -19,6 +19,8 @@
 # nginx is the only public listener; this script never edits nginx config and
 # never invokes sudo.
 set -euo pipefail
+# Vite/npm inherit the caller's umask; never publish unreadable files.
+umask 022
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -66,6 +68,7 @@ fi
 
 STAGE="$(mktemp -d)"
 cp -a "$DIST/." "$STAGE/"
+chmod -R a+rX "$STAGE"
 if [ ! -f "$STAGE/index.html" ]; then
   echo "error: staged build is missing index.html" >&2
   exit 1
@@ -97,11 +100,18 @@ if command -v rsync >/dev/null 2>&1; then
     BACKUP_CREATED=1
   fi
   install -d "$WEB_ROOT"
-  if ! rsync -a --delete --delay-updates "$STAGE/" "$WEB_ROOT/"; then
+  # Never delete old hashed assets immediately: a browser or edge cache may
+  # still hold the previous index.html. Copy new assets without deleting old.
+  if ! rsync -a --delete --delay-updates --chmod=F644,D755 \
+    --exclude='assets/***' "$STAGE/" "$WEB_ROOT/"; then
     echo "error: rsync failed; the live site may be partially updated." >&2
     if [ "$BACKUP_CREATED" = "1" ]; then
       echo "restore it with: rsync -a --delete '$BACKUP/' '$WEB_ROOT/'" >&2
     fi
+    exit 1
+  fi
+  if ! rsync -a --chmod=F644,D755 "$STAGE/assets/" "$WEB_ROOT/assets/"; then
+    echo "error: asset sync failed; the live site may be partially updated." >&2
     exit 1
   fi
 else
@@ -111,6 +121,10 @@ else
   rm -rf "$NEW_ROOT"
   install -d "$NEW_ROOT"
   cp -a "$STAGE/." "$NEW_ROOT/"
+  if [ -d "$WEB_ROOT/assets" ]; then
+    cp -a "$WEB_ROOT/assets/." "$NEW_ROOT/assets/"
+  fi
+  chmod -R a+rX "$NEW_ROOT"
   if [ -e "$WEB_ROOT" ]; then
     mv "$WEB_ROOT" "$BACKUP"
     BACKUP_CREATED=1
