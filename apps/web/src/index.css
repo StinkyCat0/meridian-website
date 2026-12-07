@@ -15,6 +15,108 @@ html {
   scroll-behavior: smooth;
 }
 
+/* ── Homepage ambience ──────────────────────────────────────────────────
+   Three soft orbs. Each fades in at a random time, then wanders a closed,
+   irregular path. Only `transform` and `opacity` animate: the blurred
+   rasterization happens once and the compositor moves it, so an orb costs
+   no main-thread paint per frame. `--orb-*` values are set inline per orb. */
+.orb {
+  position: absolute;
+  width: min(var(--orb-size), 140vw);
+  height: min(var(--orb-size), 140vw);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform;
+  animation:
+    orb-light-up var(--orb-enter-duration) cubic-bezier(0.22, 0.61, 0.36, 1)
+      var(--orb-enter-delay) both,
+    var(--orb-drift) var(--orb-drift-duration) linear var(--orb-enter-delay)
+      var(--orb-drift-direction) infinite;
+}
+
+.orb-glow,
+.orb-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.orb-glow {
+  background: rgb(var(--orb-rgb) / 0.2);
+  filter: blur(var(--orb-blur));
+}
+
+/* Last ~5% of the radius eases into translucent white, so the edge reads as
+   a faint rim instead of stopping dead. */
+.orb-rim {
+  background: radial-gradient(
+    circle closest-side,
+    transparent 93%,
+    rgb(255 255 255 / 0.16) 97%,
+    transparent 100%
+  );
+  filter: blur(18px);
+}
+
+@keyframes orb-light-up {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Irregular waypoints (uneven spacing = uneven speed) keep the motion
+   wandering rather than orbiting; every path closes back on itself. */
+@keyframes orb-drift-a {
+  0% { transform: translate3d(0, 0, 0); }
+  11% { transform: translate3d(118px, -74px, 0); }
+  23% { transform: translate3d(186px, -168px, 0); }
+  36% { transform: translate3d(96px, -236px, 0); }
+  48% { transform: translate3d(-42px, -186px, 0); }
+  57% { transform: translate3d(-148px, -96px, 0); }
+  69% { transform: translate3d(-196px, 36px, 0); }
+  78% { transform: translate3d(-140px, 132px, 0); }
+  88% { transform: translate3d(-46px, 186px, 0); }
+  95% { transform: translate3d(62px, 120px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes orb-drift-b {
+  0% { transform: translate3d(0, 0, 0); }
+  9% { transform: translate3d(74px, 58px, 0); }
+  21% { transform: translate3d(-18px, 132px, 0); }
+  34% { transform: translate3d(-96px, 74px, 0); }
+  46% { transform: translate3d(-132px, -34px, 0); }
+  58% { transform: translate3d(-64px, -118px, 0); }
+  71% { transform: translate3d(26px, -146px, 0); }
+  83% { transform: translate3d(112px, -62px, 0); }
+  94% { transform: translate3d(58px, 42px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes orb-drift-c {
+  0% { transform: translate3d(0, 0, 0); }
+  14% { transform: translate3d(-86px, 64px, 0); }
+  27% { transform: translate3d(-152px, -22px, 0); }
+  39% { transform: translate3d(-74px, -132px, 0); }
+  52% { transform: translate3d(44px, -168px, 0); }
+  64% { transform: translate3d(138px, -88px, 0); }
+  76% { transform: translate3d(164px, 28px, 0); }
+  87% { transform: translate3d(78px, 116px, 0); }
+  96% { transform: translate3d(-28px, 74px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 /* Custom scrollbar to keep it "pro" */
 ::-webkit-scrollbar {
   width: 8px;
