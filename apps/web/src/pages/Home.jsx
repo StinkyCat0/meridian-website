@@ -169,19 +169,27 @@ const Home = () => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="text-[14vw] sm:text-[10rem] font-black tracking-tighter leading-[0.85] italic"
+            className="text-[clamp(1.85rem,7.6vw,6.5rem)] font-black tracking-[-0.045em] leading-[1.02]"
           >
-            Digital <br/>
-            <span className="not-italic text-white">Experiences.</span>
+            <span className="block">
+              Personal{' '}
+              <span className="block sm:inline">Connections</span>
+            </span>
+            <span className="block">
+              <span className="font-normal italic text-stone-500">and</span>{' '}
+              Digital Experiences.
+            </span>
           </motion.h1>
           
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="text-lg sm:text-xl text-stone-400 max-w-xl leading-relaxed"
+            className="text-lg sm:text-xl text-stone-400 max-w-2xl leading-relaxed"
           >
-            Boutique web experiences crafted for brands that value precision, aesthetics, and performance.
+            Here at Meridian Studios, our most important mission is to build succinct,
+            satisfying experiences for anyone with a keen eye for precision, aesthetics, and
+            performance.
           </motion.p>
           
           <motion.div 
