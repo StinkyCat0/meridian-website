@@ -48,6 +48,31 @@ export async function fetchDemos() {
   return Array.isArray(data.items) ? data.items : [];
 }
 
+// Create a website account. The user comes back unverified; no token is stored.
+export async function registerAccount({ name, email, password }) {
+  const res = await fetch(apiUrl('/auth/register'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ name, email, password })
+  });
+
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON error body */
+  }
+
+  if (!res.ok) {
+    const err = new Error(data.message || 'Unable to create your account. Please try again.');
+    err.status = res.status;
+    throw err;
+  }
+
+  return data;
+}
+
 // Fire-and-forget visit ping for a demo environment.
 export async function trackDemoVisit(key) {
   if (!key) return;
