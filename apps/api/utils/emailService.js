@@ -14,6 +14,15 @@ function escapeText(value) {
   return String(value ?? '');
 }
 
+function appUrl() {
+  // FRONTEND_URL is a comma-separated CORS allowlist in production. Email
+  // links must use one origin, not the whole list.
+  const first = String(process.env.FRONTEND_URL || '')
+    .split(',')[0]
+    .trim();
+  return first.replace(/\/+$/, '');
+}
+
 function debugLog(message) {
   if (process.env.DEBUG === 'true') {
     console.log(`✉️ ${message}`);
@@ -97,7 +106,7 @@ class EmailService {
   }
 
   async sendVerification(user, token) {
-    const verifyUrl = `${(process.env.FRONTEND_URL || '').replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
+    const verifyUrl = `${appUrl()}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
     const name = escapeHtml(user.name);
     const safeUrl = escapeHtml(verifyUrl);
 
@@ -125,7 +134,7 @@ class EmailService {
   }
 
   async sendPasswordReset(user, token) {
-    const resetUrl = `${(process.env.FRONTEND_URL || '').replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
+    const resetUrl = `${appUrl()}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
     const name = escapeHtml(user.name);
     const safeUrl = escapeHtml(resetUrl);
 
