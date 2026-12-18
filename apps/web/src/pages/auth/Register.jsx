@@ -75,7 +75,7 @@ export default function Register() {
       });
       setSuccessMessage(
         data?.message ||
-          "Registration successful. Please check your email to verify your account.",
+          "Registration successful. Verify your email to open your new CRM workspace, then sign in to get started.",
       );
       setSuccess(true);
     } catch (err) {
@@ -95,7 +95,7 @@ export default function Register() {
     <AuthShell
       eyebrow="Create account"
       title="Get started"
-      description="Create your Meridian website account. Customers can access the dashboard and live chat after verifying their email."
+      description="Create your Meridian website account. After you verify your email, your new CRM workspace is created and the next sign-in opens it."
       footer={
         <p className="mt-8 text-center text-xs text-stone-500">
           Already have an account?{" "}

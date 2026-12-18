@@ -43,7 +43,9 @@ export default function VerifyEmail() {
 
         if (res.ok) {
           setStatus("success");
-          setMessage("Your email address has been verified.");
+          setMessage(
+            "Your email address has been verified. Sign in to open your new CRM workspace.",
+          );
         } else {
           let detail = "This verification link is invalid or has expired.";
           try {
