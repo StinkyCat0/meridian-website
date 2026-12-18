@@ -91,7 +91,7 @@ npm run seed:demo
 The seed is idempotent and refuses `NODE_ENV=production` or a non-local MongoDB unless
 `SEED_DEMO_ALLOW_REMOTE=1`.
 
-Production must use a managed MongoDB URI with TLS, a dedicated `readWrite` user on the `meridian`
+Production must use a managed MongoDB URI with TLS, a dedicated `readWrite` user on the `meridian_studio`
 database, and a provider IP allowlist. Set it without echoing it or writing shell history:
 
 ```bash
@@ -129,6 +129,33 @@ snapshot before the first write. Do not run the demo seed against production.
 - Passwords are bcrypt hashes; tokens are scoped, expiring JWTs; auth and contact endpoints are
   rate limited. Report vulnerabilities per [SECURITY.md](SECURITY.md).
 - The web build is static. The API is the only process that reads MongoDB or sends email.
+
+## Live topology and collaboration
+
+The repository `main` branch is the source of the live services:
+
+| Piece       | Live value                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| Public site | `https://meridianstudios.org` (Cloudflare Tunnel -> nginx)                                    |
+| Web root    | `/usr/share/nginx/meridianstudios.org`                                                        |
+| API         | PM2 `meridian-backend`, `/home/ssourin/meridian-project/apps/api/server.js`, loopback `:2000` |
+| Database    | MongoDB Atlas database `meridian_studio` (credentials only in host `.env`)                    |
+| Email       | Zoho SMTP; `EMAIL_ENABLED=true` only in the host `.env`                                       |
+| CRM         | `https://crm.meridianstudios.org`                                                             |
+
+Secrets and production data are intentionally not in Git. Copy `.env.example` for local work, use a
+disposable local MongoDB (`npm run seed:demo` refuses production), and never point a dev process at
+port 2000 or the production database. The live host paths above are documented for operators; a
+collaborator only needs the repo, Node 22, and local MongoDB to develop.
+
+`main` requires a pull request, the `Web lint and build`, `API tests`, CodeQL, and `PR review`
+checks, and resolved conversations. `KevMarin1` has a pending write invitation. Do not merge a PR
+with failing checks; use `scripts/push-workflow-branch.sh` for changes under `.github/workflows`
+because the maintainer PAT lacks the workflow scope.
+
+The CRM calls `POST /api/studio/mfa-email` to deliver email MFA codes; see
+[`docs/INTEGRATION.md`](docs/INTEGRATION.md). nginx/PM2 templates are under [`deploy/`](deploy/) and
+must be applied on the host manually with `nginx -t` (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## License
 
