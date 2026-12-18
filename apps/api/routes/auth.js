@@ -5,6 +5,7 @@ const express = require("express");
 const User = require("../models/User");
 const CrmHandoff = require("../models/CrmHandoff");
 const emailService = require("../utils/emailService");
+const { provisionCrmAccount } = require("../utils/crmAccount");
 const { signAuthToken, hashToken } = require("../utils/tokens");
 const { protect } = require("../middleware/authMiddleware");
 const { rateLimit } = require("../middleware/rateLimit");
@@ -71,10 +72,12 @@ function wantsJson(req) {
 }
 
 function frontendBaseUrl() {
-  return (process.env.FRONTEND_URL || "http://localhost:5173").replace(
-    /\/+$/,
-    "",
-  );
+  // FRONTEND_URL is a comma-separated CORS allowlist in production. Redirect
+  // links must use one origin, not the whole list.
+  const first = String(process.env.FRONTEND_URL || "")
+    .split(",")[0]
+    .trim();
+  return (first || "http://localhost:5173").replace(/\/+$/, "");
 }
 
 // Sending mail is best-effort: a failed send must never fail the request.
@@ -125,7 +128,7 @@ router.post("/register", registerLimiter, async (req, res, next) => {
 
     return res.status(201).json({
       message:
-        "Registration successful. Please check your email to verify your account.",
+        "Registration successful. Verify your email to open your new CRM workspace, then sign in to get started.",
       token: signAuthToken(user),
       user: user.getPublicProfile(),
       requiresVerification: true,
@@ -160,7 +163,26 @@ router.get("/verify-email", async (req, res, next) => {
         .json({ message: "Invalid or expired verification token" });
     }
 
+    let provisioning;
+    try {
+      provisioning = await provisionCrmAccount(user);
+    } catch {
+      // Never leave a verified account without its CRM workspace, and never
+      // consume the verification token so the user can retry.
+      if (wantsJson(req)) {
+        return res.status(502).json({
+          message:
+            "Email verified, but your workspace could not be created. Please try again shortly.",
+        });
+      }
+      return res.redirect(`${frontendBaseUrl()}/login?verified=failed`);
+    }
+
     user.isVerified = true;
+    if (!provisioning.skipped) {
+      user.access = user.access || {};
+      user.access.canAccessCrm = true;
+    }
     user.verificationToken = undefined;
     user.verificationTokenExpires = undefined;
     await user.save();
