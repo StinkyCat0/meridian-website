@@ -10,6 +10,7 @@ import { trackDemoVisit as postDemoVisit } from './lib/api';
 // 🔐 Root Auth Pages
 import RootHome from './pages/Home';
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
 import Dashboard from './pages/auth/Dashboard';
 import ResetPassword from './pages/auth/ResetPassword';
 import VerifyEmail from './pages/auth/VerifyEmail';
@@ -54,7 +55,8 @@ const App = () => {
   const { toasts, addToast, removeToast } = useToast();
 
   const hideLayout = location.pathname === '/dashboard' || 
-                     location.pathname === '/login' || 
+                     location.pathname === '/login' ||
+                     location.pathname === '/register' || 
                      location.pathname === '/reset-password' ||
                      location.pathname === '/verify-email' ||
                      location.pathname.startsWith('/dashboard/chat');
@@ -161,6 +163,7 @@ const App = () => {
           {/* 🔐 Root Auth Pages */}
           <Route path="/" element={<RootHome />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
@@ -199,6 +202,24 @@ const App = () => {
             <Route path="studio" element={<div className="p-12 text-center text-stone-500">Studio Page Coming Soon</div>} />
             <Route path="gallery" element={<div className="p-12 text-center text-stone-500">Gallery Page Coming Soon</div>} />
           </Route>
+
+          {/* Unknown paths — never render a blank screen */}
+          <Route
+            path="*"
+            element={
+              <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0a0a0a] px-6 text-center">
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-stone-500">404</p>
+                <h1 className="text-2xl font-bold tracking-tight text-white">Page not found</h1>
+                <p className="text-sm text-stone-500">The page you are looking for does not exist.</p>
+                <Link
+                  to="/"
+                  className="mt-2 rounded-full bg-white px-6 py-3 text-[10px] font-black uppercase tracking-[0.2em] text-black transition-all hover:scale-105 active:scale-95"
+                >
+                  Back to home
+                </Link>
+              </div>
+            }
+          />
         </Routes>
       </main>
 
