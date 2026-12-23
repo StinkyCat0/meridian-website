@@ -1,6 +1,7 @@
 // apps/api/routes/auth.js - Authentication routes.
 const crypto = require("crypto");
 const express = require("express");
+const { rateLimit: sharedRateLimit } = require("express-rate-limit");
 
 const User = require("../models/User");
 const CrmHandoff = require("../models/CrmHandoff");
@@ -36,7 +37,13 @@ const resetPasswordLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX,
 });
-const handoffLimiter = rateLimit({ windowMs: RATE_LIMIT_WINDOW_MS, max: 10 });
+const handoffLimiter = sharedRateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
+});
 
 const FORGOT_PASSWORD_MESSAGE =
   "If an account exists with that email, a reset link has been sent.";
