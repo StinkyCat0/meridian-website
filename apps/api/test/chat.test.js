@@ -16,6 +16,9 @@ const {
   User,
 } = require('./helpers');
 const ChatMessage = require('../models/ChatMessage');
+const { cleanupUnreferencedUploads } = require('../utils/uploadStorage');
+
+const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
 
 let app;
 
@@ -46,6 +49,16 @@ async function postMessage(token, roomId, body) {
     .post(`/api/chat/${roomId}/messages`)
     .set(authHeader(token))
     .send(body);
+}
+
+async function uploadImage(token, bytes) {
+  return request(app)
+    .post('/api/chat/upload')
+    .set(authHeader(token))
+    .attach('file', bytes, {
+      filename: 'photo.png',
+      contentType: 'image/png',
+    });
 }
 
 test('room creation requires admin', async () => {
@@ -271,6 +284,88 @@ test('upload derives the stored extension from the MIME type', async () => {
 
   const storedName = path.basename(res.body.attachment.url);
   await fs.unlink(path.join(__dirname, '..', 'uploads', storedName)).catch(() => {});
+});
+
+test('upload enforces the per-account storage quota with 413', async () => {
+  const previousQuota = process.env.CHAT_UPLOAD_QUOTA_BYTES;
+  process.env.CHAT_UPLOAD_QUOTA_BYTES = '64';
+  const user = await createTestUser({ name: 'Member' });
+  const other = await createTestUser({ name: 'Other' });
+  const storedNames = [];
+
+  try {
+    const first = await uploadImage(user.token, Buffer.alloc(40, 1));
+    assert.equal(first.status, 200);
+    storedNames.push(path.basename(first.body.attachment.url));
+
+    const beforeRejected = await fs.readdir(UPLOADS_DIR);
+    const second = await uploadImage(user.token, Buffer.alloc(40, 1));
+    assert.equal(second.status, 413);
+    assert.ok(second.body.message);
+    const afterRejected = await fs.readdir(UPLOADS_DIR);
+    assert.equal(afterRejected.length, beforeRejected.length);
+
+    const otherUser = await uploadImage(other.token, Buffer.alloc(40, 1));
+    assert.equal(otherUser.status, 200);
+    storedNames.push(path.basename(otherUser.body.attachment.url));
+  } finally {
+    if (previousQuota === undefined) {
+      delete process.env.CHAT_UPLOAD_QUOTA_BYTES;
+    } else {
+      process.env.CHAT_UPLOAD_QUOTA_BYTES = previousQuota;
+    }
+    for (const name of storedNames) {
+      await fs.unlink(path.join(UPLOADS_DIR, name)).catch(() => {});
+    }
+  }
+});
+
+test('cleanup removes unreferenced uploads but keeps referenced attachments', async () => {
+  const previousRetention = process.env.CHAT_UPLOAD_RETENTION_MS;
+  process.env.CHAT_UPLOAD_RETENTION_MS = '0';
+  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
+  const user = await createTestUser({ name: 'Member' });
+  const room = await createRoom(admin.token);
+  let unreferencedName;
+  let referencedName;
+
+  try {
+    const orphan = await uploadImage(user.token, Buffer.alloc(32, 1));
+    assert.equal(orphan.status, 200);
+    unreferencedName = path.basename(orphan.body.attachment.url);
+
+    const attached = await uploadImage(user.token, Buffer.alloc(32, 2));
+    assert.equal(attached.status, 200);
+    referencedName = path.basename(attached.body.attachment.url);
+
+    const message = await postMessage(user.token, room.id, {
+      content: 'With attachment',
+      attachments: [attached.body.attachment],
+    });
+    assert.equal(message.status, 201);
+
+    const firstCleanup = await cleanupUnreferencedUploads();
+    assert.ok(firstCleanup.deletedCount >= 1);
+    await assert.rejects(fs.access(path.join(UPLOADS_DIR, unreferencedName)));
+    await fs.access(path.join(UPLOADS_DIR, referencedName));
+
+    const deleted = await request(app)
+      .delete(`/api/chat/messages/${message.body._id}`)
+      .set(authHeader(user.token));
+    assert.equal(deleted.status, 200);
+
+    await cleanupUnreferencedUploads();
+    await assert.rejects(fs.access(path.join(UPLOADS_DIR, referencedName)));
+  } finally {
+    if (previousRetention === undefined) {
+      delete process.env.CHAT_UPLOAD_RETENTION_MS;
+    } else {
+      process.env.CHAT_UPLOAD_RETENTION_MS = previousRetention;
+    }
+    for (const name of [unreferencedName, referencedName]) {
+      if (name) await fs.unlink(path.join(UPLOADS_DIR, name)).catch(() => {});
+    }
+  }
 });
 
 test('messages reject untrusted attachment URLs', async () => {

@@ -9,18 +9,33 @@ const ChatRoom = require('../models/ChatRoom');
 const ChatMessage = require('../models/ChatMessage');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { rateLimit } = require('../middleware/rateLimit');
+const { rateLimit: expressRateLimit } = require('express-rate-limit');
+const {
+  UPLOAD_DIR,
+  reserveUpload,
+  releaseUpload,
+  createUploadRecord,
+  linkUploadsToMessage,
+  releaseUploadsForMessages,
+} = require('../utils/uploadStorage');
 
 const router = express.Router();
 
 // 20 uploads per IP per 10 minutes (the limiter self-disables in tests/dev).
 const uploadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
+const messageDeleteLimiter = expressRateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
+});
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_ATTACHMENTS = 10;
 const DEFAULT_MESSAGE_LIMIT = 50;
 const MAX_MESSAGE_LIMIT = 100;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 // The stored extension is derived from the trusted MIME type, never from the
 // client-supplied filename (which could otherwise install an .html file).
 const ALLOWED_UPLOADS = {
@@ -33,8 +48,6 @@ const ALLOWED_ATTACHMENT_EXTENSIONS = new Set(
   Object.values(ALLOWED_UPLOADS).map((upload) => upload.extension),
 );
 const SAFE_UPLOAD_BASENAME = /^[A-Za-z0-9._-]+$/;
-
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const storage = multer.diskStorage({
   destination(_req, _file, cb) {
@@ -60,16 +73,18 @@ const upload = multer({
   },
 });
 
-function removeFile(filePath) {
-  if (!filePath) return;
-  fs.promises.unlink(filePath).catch(() => {});
+async function removeFile(filename) {
+  if (!filename) return;
+  const safeName = path.basename(String(filename));
+  if (!SAFE_UPLOAD_BASENAME.test(safeName)) return;
+  await fs.promises.unlink(path.join(UPLOAD_DIR, safeName)).catch(() => {});
 }
 
 function uploadSingleFile(req, res, next) {
   upload.single('file')(req, res, (error) => {
     if (!error) return next();
 
-    removeFile(req.file?.path);
+    removeFile(req.file?.filename);
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : error.status || 400;
     const message =
       error.code === 'LIMIT_FILE_SIZE'
@@ -241,6 +256,10 @@ async function createMessage({ req, res, room, content, attachments, parentId })
     content,
     attachments,
     ...(parentId ? { parentId } : {}),
+  });
+
+  await linkUploadsToMessage(attachments, message._id).catch((error) => {
+    console.error('Failed to link uploads to message:', error.message);
   });
 
   if (parentId) {
@@ -483,7 +502,10 @@ router.put('/messages/:id', async (req, res) => {
 });
 
 // DELETE /api/chat/messages/:id - delete own message and its replies
-router.delete('/messages/:id', async (req, res) => {
+router.delete(
+  '/messages/:id',
+  messageDeleteLimiter,
+  async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const message = await ChatMessage.findById(req.params.id);
@@ -503,7 +525,14 @@ router.delete('/messages/:id', async (req, res) => {
   const parentId = message.parentId;
 
   const descendantIds = await collectDescendantIds(message._id);
-  await ChatMessage.deleteMany({ _id: { $in: [message._id, ...descendantIds] } });
+  const deletedIds = [message._id, ...descendantIds];
+  const deletedMessages = await ChatMessage.find({ _id: { $in: deletedIds } })
+    .select('attachments.url attachments.previewUrl')
+    .lean();
+  await ChatMessage.deleteMany({ _id: { $in: deletedIds } });
+  await releaseUploadsForMessages(deletedMessages).catch((error) => {
+    console.error('Failed to release uploads for message:', error.message);
+  });
 
   if (parentId) {
     await ChatMessage.updateOne(
@@ -514,7 +543,8 @@ router.delete('/messages/:id', async (req, res) => {
 
   emitToRoom(req, roomId, 'message:deleted', { id: String(message._id), roomId });
   res.json({ message: 'Message deleted' });
-});
+  },
+);
 
 // POST /api/chat/messages/:id/react - toggle the current user's reaction
 router.post('/messages/:id/react', async (req, res) => {
@@ -571,8 +601,30 @@ router.post('/messages/:id/react', async (req, res) => {
 // ==================== UPLOADS ====================
 
 // POST /api/chat/upload - accept a single image or PDF attachment
-router.post('/upload', uploadLimiter, uploadSingleFile, (req, res) => {
+router.post('/upload', uploadLimiter, uploadSingleFile, async (req, res, next) => {
   if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
+
+  let reserved = false;
+  try {
+    reserved = await reserveUpload(req.user._id, req.file.size);
+    if (!reserved) {
+      await removeFile(req.file.filename);
+      return res.status(413).json({ message: 'Upload exceeds your storage quota' });
+    }
+
+    await createUploadRecord({
+      filename: req.file.filename,
+      ownerId: req.user._id,
+      size: req.file.size,
+      mimetype: req.file.mimetype,
+    });
+  } catch (error) {
+    if (reserved) {
+      await releaseUpload(req.user._id, req.file.size).catch(() => {});
+    }
+    await removeFile(req.file.filename);
+    return next(error);
+  }
 
   const baseUrl = (process.env.PUBLIC_API_URL || '').replace(/\/+$/, '');
   const url = `${baseUrl}/uploads/${req.file.filename}`;

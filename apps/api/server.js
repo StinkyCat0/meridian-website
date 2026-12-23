@@ -23,8 +23,11 @@ const { studioAuth } = require("./middleware/studioAuth");
 const { rateLimit } = require("./middleware/rateLimit");
 const { errorHandler } = require("./middleware/errorMiddleware");
 const registerSocketHandlers = require("./socket");
-
-const UPLOAD_DIR = path.join(__dirname, "uploads");
+const {
+  UPLOAD_DIR,
+  cleanupUnreferencedUploads,
+  startUploadCleanup,
+} = require("./utils/uploadStorage");
 
 function allowedOrigins() {
   const configured = (process.env.FRONTEND_URL || "")
@@ -124,6 +127,9 @@ function createServer() {
     },
   });
 
+  const stopUploadCleanup = startUploadCleanup();
+  server.on("close", stopUploadCleanup);
+
   app.set("io", io);
   registerSocketHandlers(io);
 
@@ -149,6 +155,10 @@ async function start() {
 
   server.listen(port, host, () => {
     console.log(`Meridian website API listening on ${host}:${port}`);
+  });
+
+  cleanupUnreferencedUploads().catch((error) => {
+    console.error("Upload cleanup failed:", error.message);
   });
 
   const shutdown = (signal) => {
