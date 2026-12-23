@@ -9,6 +9,14 @@ const ChatRoom = require('../models/ChatRoom');
 const ChatMessage = require('../models/ChatMessage');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { rateLimit } = require('../middleware/rateLimit');
+const {
+  UPLOAD_DIR,
+  reserveUpload,
+  releaseUpload,
+  createUploadRecord,
+  linkUploadsToMessage,
+  releaseUploadsForMessages,
+} = require('../utils/uploadStorage');
 
 const router = express.Router();
 
@@ -20,7 +28,6 @@ const MAX_ATTACHMENTS = 10;
 const DEFAULT_MESSAGE_LIMIT = 50;
 const MAX_MESSAGE_LIMIT = 100;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 // The stored extension is derived from the trusted MIME type, never from the
 // client-supplied filename (which could otherwise install an .html file).
 const ALLOWED_UPLOADS = {
@@ -33,8 +40,6 @@ const ALLOWED_ATTACHMENT_EXTENSIONS = new Set(
   Object.values(ALLOWED_UPLOADS).map((upload) => upload.extension),
 );
 const SAFE_UPLOAD_BASENAME = /^[A-Za-z0-9._-]+$/;
-
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const storage = multer.diskStorage({
   destination(_req, _file, cb) {
@@ -60,9 +65,9 @@ const upload = multer({
   },
 });
 
-function removeFile(filePath) {
+async function removeFile(filePath) {
   if (!filePath) return;
-  fs.promises.unlink(filePath).catch(() => {});
+  await fs.promises.unlink(filePath).catch(() => {});
 }
 
 function uploadSingleFile(req, res, next) {
@@ -241,6 +246,10 @@ async function createMessage({ req, res, room, content, attachments, parentId })
     content,
     attachments,
     ...(parentId ? { parentId } : {}),
+  });
+
+  await linkUploadsToMessage(attachments, message._id).catch((error) => {
+    console.error('Failed to link uploads to message:', error.message);
   });
 
   if (parentId) {
@@ -503,7 +512,14 @@ router.delete('/messages/:id', async (req, res) => {
   const parentId = message.parentId;
 
   const descendantIds = await collectDescendantIds(message._id);
-  await ChatMessage.deleteMany({ _id: { $in: [message._id, ...descendantIds] } });
+  const deletedIds = [message._id, ...descendantIds];
+  const deletedMessages = await ChatMessage.find({ _id: { $in: deletedIds } })
+    .select('attachments.url attachments.previewUrl')
+    .lean();
+  await ChatMessage.deleteMany({ _id: { $in: deletedIds } });
+  await releaseUploadsForMessages(deletedMessages).catch((error) => {
+    console.error('Failed to release uploads for message:', error.message);
+  });
 
   if (parentId) {
     await ChatMessage.updateOne(
@@ -571,8 +587,30 @@ router.post('/messages/:id/react', async (req, res) => {
 // ==================== UPLOADS ====================
 
 // POST /api/chat/upload - accept a single image or PDF attachment
-router.post('/upload', uploadLimiter, uploadSingleFile, (req, res) => {
+router.post('/upload', uploadLimiter, uploadSingleFile, async (req, res, next) => {
   if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
+
+  let reserved = false;
+  try {
+    reserved = await reserveUpload(req.user._id, req.file.size);
+    if (!reserved) {
+      await removeFile(req.file.path);
+      return res.status(413).json({ message: 'Upload exceeds your storage quota' });
+    }
+
+    await createUploadRecord({
+      filename: req.file.filename,
+      ownerId: req.user._id,
+      size: req.file.size,
+      mimetype: req.file.mimetype,
+    });
+  } catch (error) {
+    if (reserved) {
+      await releaseUpload(req.user._id, req.file.size).catch(() => {});
+    }
+    await removeFile(req.file.path);
+    return next(error);
+  }
 
   const baseUrl = (process.env.PUBLIC_API_URL || '').replace(/\/+$/, '');
   const url = `${baseUrl}/uploads/${req.file.filename}`;
