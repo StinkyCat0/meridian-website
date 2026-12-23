@@ -12,7 +12,6 @@ import {
   MessageSquare,
   ShieldCheck,
 } from "lucide-react";
-import { CRM_URL, requestCrmHandoff } from "../../../lib/api";
 
 const ACCENTS = {
   indigo: {
@@ -111,8 +110,6 @@ export default function Dashboard() {
       return { user: null, loading: false, shouldRedirect: true };
     }
   });
-  const [crmLoading, setCrmLoading] = useState(false);
-  const [crmError, setCrmError] = useState("");
 
   useEffect(() => {
     if (shouldRedirect) {
@@ -128,20 +125,9 @@ export default function Dashboard() {
 
   const canUseCrm = user?.access?.canAccessCrm === true;
 
-  const handleOpenCrm = async () => {
-    if (crmLoading) return;
-    setCrmError("");
-    setCrmLoading(true);
-
-    try {
-      const { url } = await requestCrmHandoff();
-      window.location.assign(url);
-      return;
-    } catch (err) {
-      setCrmError(err?.message || "Unable to start the CRM handoff.");
-    } finally {
-      setCrmLoading(false);
-    }
+  const handleOpenCrm = () => {
+    // The single login page owns the CRM handoff and inline email MFA.
+    navigate("/login?from=crm");
   };
 
   if (loading) {
@@ -157,7 +143,7 @@ export default function Dashboard() {
     );
   }
 
-  const firstCrm = Boolean(CRM_URL && canUseCrm);
+  const firstCrm = canUseCrm;
   const accountRole = user?.role || "member";
   const displayName = user?.name || user?.email || "there";
 
@@ -203,14 +189,11 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={handleOpenCrm}
-                disabled={crmLoading}
                 aria-label="Open Meridian CRM"
-                className="flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-200 transition-colors hover:border-cyan-300/60 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                className="flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-cyan-200 transition-colors hover:border-cyan-300/60 hover:text-white"
               >
                 <ExternalLink size={14} className="flex-none" />
-                <span className="hidden sm:inline">
-                  {crmLoading ? "Opening…" : "Open CRM"}
-                </span>
+                <span className="hidden sm:inline">Open CRM</span>
               </button>
             )}
 
@@ -224,24 +207,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {crmError && (
-          <div className="border-t border-rose-500/20 bg-rose-500/5">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
-              <p
-                role="alert"
-                className="break-words text-[10px] font-black uppercase tracking-widest text-rose-300"
-              >
-                {crmError}
-              </p>
-              <a
-                href={`${CRM_URL}/`}
-                className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-indigo-400 transition-colors hover:text-indigo-300"
-              >
-                <ExternalLink size={12} /> Continue to CRM
-              </a>
-            </div>
-          </div>
-        )}
       </header>
 
       {/* Main Content */}
@@ -282,7 +247,6 @@ export default function Dashboard() {
                 icon={ExternalLink}
                 accent="slate"
                 highlight
-                busy={crmLoading}
                 onClick={handleOpenCrm}
                 title="Meridian CRM"
                 description="Open the staff operations workspace with a one-time secure link."

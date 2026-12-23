@@ -51,11 +51,10 @@ async function mintHandoff(user) {
 }
 
 function handoffCode(response) {
-  const url = new URL(response.body.url);
-  assert.equal(url.pathname, "/login/website");
-  const code = url.searchParams.get("code");
-  assert.ok(code);
-  return code;
+  assert.ok(response.body.code);
+  assert.equal(response.body.crmOrigin, process.env.CRM_URL);
+  assert.equal(response.body.url, undefined);
+  return response.body.code;
 }
 
 // ==================== TOKEN GATE ====================
@@ -631,7 +630,7 @@ test("mfa-email reports delivery failures without leaking the code", async () =>
 
 // ==================== HANDOFF ====================
 
-test("verified CRM users can mint a hashed, expiring handoff URL", async () => {
+test("verified CRM users can mint a hashed, expiring handoff token", async () => {
   const eligible = await createTestUser({
     email: "crm-user@example.com",
     access: { canAccessCrm: true },
@@ -639,11 +638,7 @@ test("verified CRM users can mint a hashed, expiring handoff URL", async () => {
 
   const res = await mintHandoff(eligible);
   assert.equal(res.status, 200);
-  assert.ok(
-    res.body.url.startsWith(`${process.env.CRM_URL}/login/website?code=`),
-  );
-  assert.equal(res.body.code, undefined);
-
+  assert.ok(res.body.expiresAt);
   const code = handoffCode(res);
   const stored = await CrmHandoff.findOne({ userId: eligible.user._id });
   assert.ok(stored);
@@ -653,9 +648,32 @@ test("verified CRM users can mint a hashed, expiring handoff URL", async () => {
   assert.ok(stored.expiresAt > new Date());
   assert.equal(String(stored.userId), String(eligible.user._id));
 
-  // The raw code appears only in the URL, never in a stored field.
+  // The raw code is never persisted.
   const raw = await CrmHandoff.collection.findOne({});
   assert.equal(raw.code, undefined);
+});
+
+test("minting again replaces the previous unused handoff", async () => {
+  const eligible = await createTestUser({
+    email: "retry-user@example.com",
+    access: { canAccessCrm: true },
+  });
+
+  const first = handoffCode(await mintHandoff(eligible));
+  const second = handoffCode(await mintHandoff(eligible));
+  assert.notEqual(first, second);
+
+  const active = await CrmHandoff.find({
+    userId: eligible.user._id,
+    usedAt: null,
+  });
+  assert.equal(active.length, 1);
+  assert.equal(active[0].codeHash, hashToken(second));
+
+  const oldInspect = await studio("post", "/sso/inspect").send({
+    code: first,
+  });
+  assert.equal(oldInspect.status, 401);
 });
 
 test("handoff is refused for unverified users and users without CRM access", async () => {

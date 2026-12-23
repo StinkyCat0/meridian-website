@@ -6,7 +6,7 @@ export const socketOrigin = () => API_ORIGIN || window.location.origin;
 export function getToken() { return localStorage.getItem('meridian_token'); }
 export function clearSession() { localStorage.removeItem('meridian_token'); localStorage.removeItem('meridian_user'); }
 
-// Exchange the signed-in website session for a one-time CRM login URL.
+// Exchange the signed-in website session for a one-time CRM handoff code.
 export async function requestCrmHandoff() {
   const token = getToken();
   const res = await fetch(apiUrl('/auth/crm-handoff'), {
@@ -24,11 +24,74 @@ export async function requestCrmHandoff() {
     /* non-JSON error body */
   }
 
-  if (!res.ok || !data.url) {
-    throw new Error(data.message || 'CRM handoff is unavailable.');
+  if (!res.ok || !data.code || !data.crmOrigin) {
+    const err = new Error(data.message || 'CRM handoff is unavailable.');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
 
-  return { url: data.url };
+  return { code: data.code, crmOrigin: data.crmOrigin };
+}
+
+async function crmAuthRequest(crmOrigin, path, body) {
+  let res;
+  try {
+    res = await fetch(`${crmOrigin}/api/v1${path}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json'
+      },
+      credentials: 'include',
+      body: JSON.stringify(body)
+    });
+  } catch (cause) {
+    const err = new Error('Could not reach Meridian CRM. Check your connection and retry.');
+    err.name = 'TypeError';
+    err.cause = cause;
+    throw err;
+  }
+
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON error body */
+  }
+
+  if (!res.ok) {
+    const err = new Error(
+      data?.error?.message || data?.message || 'Meridian CRM could not complete sign-in.'
+    );
+    err.status = res.status;
+    err.code = data?.error?.code;
+    throw err;
+  }
+
+  return data;
+}
+
+export function consumeCrmHandoff(crmOrigin, code) {
+  return crmAuthRequest(crmOrigin, '/auth/website/handoff', { code });
+}
+
+export function verifyCrmMfa(crmOrigin, challengeToken, code) {
+  return crmAuthRequest(crmOrigin, '/auth/mfa/verify', { challengeToken, code });
+}
+
+/** Checks whether a previous attempt already established the CRM session. */
+export async function hasCrmSession(crmOrigin) {
+  if (!crmOrigin) return false;
+  try {
+    const res = await fetch(`${crmOrigin}/api/v1/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include'
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 // Public demo visit counts, stored server-side.

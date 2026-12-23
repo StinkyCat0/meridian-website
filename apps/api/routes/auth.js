@@ -1,6 +1,7 @@
 // apps/api/routes/auth.js - Authentication routes.
 const crypto = require("crypto");
 const express = require("express");
+const { rateLimit: sharedRateLimit } = require("express-rate-limit");
 
 const User = require("../models/User");
 const CrmHandoff = require("../models/CrmHandoff");
@@ -36,7 +37,13 @@ const resetPasswordLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX,
 });
-const handoffLimiter = rateLimit({ windowMs: RATE_LIMIT_WINDOW_MS, max: 10 });
+const handoffLimiter = sharedRateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
+});
 
 const FORGOT_PASSWORD_MESSAGE =
   "If an account exists with that email, a reset link has been sent.";
@@ -349,9 +356,9 @@ router.get("/me", protect, (req, res) => {
 });
 
 // POST /api/auth/crm-handoff - Mint a one-time CRM login code for the current
-// verified user. Only the code hash is stored; the raw code travels solely in
-// the returned redirect URL.
-router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
+// verified user. Only the code hash is stored; the raw code is returned to the
+// same-origin login page in JSON (never persisted or placed in a URL).
+router.post("/crm-handoff", handoffLimiter, protect, async (req, res, next) => {
   try {
     const crmBase = (process.env.CRM_URL || "").trim().replace(/\/+$/, "");
     if (!crmBase) {
@@ -372,6 +379,9 @@ router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
     const code = crypto.randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + CrmHandoff.CRM_HANDOFF_TTL_MS);
 
+    // Keep one handoff record per account so retries do not accumulate stale
+    // records. Handoffs are short-lived and single-use.
+    await CrmHandoff.deleteMany({ userId: req.user._id });
     await CrmHandoff.create({
       codeHash: hashToken(code),
       userId: req.user._id,
@@ -380,7 +390,9 @@ router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
 
     res.set("Cache-Control", "no-store");
     return res.json({
-      url: `${crmBase}/login/website?code=${encodeURIComponent(code)}`,
+      code,
+      crmOrigin: crmBase,
+      expiresAt: expiresAt.toISOString(),
     });
   } catch (err) {
     return next(err);
