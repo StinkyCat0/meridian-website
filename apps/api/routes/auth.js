@@ -351,7 +351,7 @@ router.get("/me", protect, (req, res) => {
 // POST /api/auth/crm-handoff - Mint a one-time CRM login code for the current
 // verified user. Only the code hash is stored; the raw code is returned to the
 // same-origin login page in JSON (never persisted or placed in a URL).
-router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
+router.post("/crm-handoff", handoffLimiter, protect, async (req, res, next) => {
   try {
     const crmBase = (process.env.CRM_URL || "").trim().replace(/\/+$/, "");
     if (!crmBase) {
