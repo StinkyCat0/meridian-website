@@ -116,7 +116,7 @@ Secrets are never logged or returned. The full shape table lives in the CRM repo
 
 Endpoints: `GET /overview`, `GET|PATCH /accounts`, `GET|PATCH /inquiries`, `GET|POST /chat/rooms`,
 `PATCH|DELETE /chat/rooms/:id`, `GET|POST /chat/rooms/:id/messages`, `GET /billing`, `GET /demos`,
-`GET /settings`, and `POST /sso/inspect|/sso/consume`. Account responses omit passwords,
+`GET /settings`, `POST /mfa-email`, and `POST /sso/inspect|/sso/consume`. Account responses omit passwords,
 verification/reset tokens, lockout fields, and `stripeCustomerId`. Deactivating the last active
 admin returns `409`. Chat message authors are resolved from `authorEmail`; the CRM never supplies a
 display name or role.
@@ -129,6 +129,24 @@ minutes) stores a SHA-256 hash of a 32-byte random code with a 60-second TTL and
 (does not consume) and confirms via `/api/studio/sso/consume`, which atomically marks `usedAt`.
 Expired, replayed, unverified, or revoked accounts are rejected. Without `CRM_URL` the endpoint
 returns `503` and the website shows its normal CRM link.
+
+### Email MFA delivery
+
+The CRM owns MFA code generation, storage, expiry, and verification. It sends the plaintext code to
+this website endpoint only for delivery:
+
+```http
+POST /api/studio/mfa-email
+x-meridian-studio-token: <STUDIO_API_TOKEN>
+Content-Type: application/json
+
+{ "to": "staff@example.com", "name": "Staff", "code": "123456", "expiresInMinutes": 10 }
+```
+
+The website validates the recipient/code/expiry, returns `503` when `EMAIL_ENABLED` is off, and
+sends an email with the code and expiry but no link. The CRM stores only an HMAC-SHA256 hash, applies
+a 10-minute expiry and five-attempt limit, and never logs or returns the code. A 200 from this
+endpoint means Zoho SMTP accepted the message; the CRM returns a generic 502 if delivery fails.
 
 ## 4. Demo visit counters (public)
 

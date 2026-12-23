@@ -21,6 +21,13 @@ const MESSAGE_LIMIT = 50;
 const MAX_MESSAGE_LIMIT = 100;
 const MAX_MESSAGE_LENGTH = 2000;
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 200;
+const MAX_MFA_NAME_LENGTH = 100;
+const MFA_CODE_PATTERN = /^\d{6}$/;
+const MIN_MFA_EXPIRY_MINUTES = 1;
+const MAX_MFA_EXPIRY_MINUTES = 60;
+
 // ==================== HELPERS ====================
 
 function iso(value) {
@@ -762,6 +769,77 @@ router.get("/settings", (_req, res) => {
   if (crmUrl) links.push({ label: "CRM", url: crmUrl });
 
   res.json({ integrations, links });
+});
+
+// ==================== MFA EMAIL ====================
+
+router.post("/mfa-email", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+
+  const to = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
+  if (!to || to.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(to)) {
+    return res
+      .status(400)
+      .json({ message: "A valid recipient email is required" });
+  }
+
+  let name = "there";
+  if (body.name !== undefined && body.name !== null) {
+    if (typeof body.name !== "string") {
+      return res.status(400).json({ message: "Invalid recipient name" });
+    }
+    if (body.name.length > MAX_MFA_NAME_LENGTH) {
+      return res.status(400).json({ message: "Invalid recipient name" });
+    }
+    const trimmedName = body.name.trim();
+    if (trimmedName) name = trimmedName;
+  }
+
+  const code = typeof body.code === "string" ? body.code : "";
+  if (!MFA_CODE_PATTERN.test(code)) {
+    return res
+      .status(400)
+      .json({ message: "A six-digit verification code is required" });
+  }
+
+  const expiresInMinutes = body.expiresInMinutes;
+  if (
+    !Number.isInteger(expiresInMinutes) ||
+    expiresInMinutes < MIN_MFA_EXPIRY_MINUTES ||
+    expiresInMinutes > MAX_MFA_EXPIRY_MINUTES
+  ) {
+    return res
+      .status(400)
+      .json({ message: "expiresInMinutes must be an integer between 1 and 60" });
+  }
+
+  if (!emailService.isConfigured()) {
+    return res
+      .status(503)
+      .json({ message: "Email delivery is not configured" });
+  }
+
+  try {
+    const result = await emailService.sendMfaCode({
+      to,
+      name,
+      code,
+      expiresInMinutes,
+    });
+    if (!result) {
+      return res
+        .status(503)
+        .json({ message: "Email delivery is not configured" });
+    }
+    return res.json({ sent: true });
+  } catch (_error) {
+    // Never log the code, token, or request body.
+    console.error("Studio MFA email delivery failed");
+    return res
+      .status(502)
+      .json({ message: "Failed to send verification email" });
+  }
 });
 
 // ==================== ONE-TIME HANDOFF ====================

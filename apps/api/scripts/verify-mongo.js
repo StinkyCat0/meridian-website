@@ -3,6 +3,8 @@
 const path = require("path");
 require("dotenv").config({
   path: process.env.DOTENV_CONFIG_PATH || path.join(__dirname, "..", ".env"),
+  // The deployed env file wins over stale shell exports in production.
+  override: process.env.NODE_ENV === "production",
 });
 
 const mongoose = require("mongoose");

@@ -18,6 +18,7 @@ const Message = require("../models/Message");
 const ChatRoom = require("../models/ChatRoom");
 const ChatMessage = require("../models/ChatMessage");
 const { hashToken } = require("../utils/tokens");
+const emailService = require("../utils/emailService");
 
 const TOKEN = process.env.STUDIO_API_TOKEN;
 const STUDIO_HEADER = { "x-meridian-studio-token": TOKEN };
@@ -495,6 +496,137 @@ test("settings exposes integration states and safe links", async () => {
 
   const crmLink = res.body.links.find((link) => link.label === "CRM");
   assert.equal(crmLink.url, process.env.CRM_URL);
+});
+
+// ==================== MFA EMAIL ====================
+
+const MFA_PAYLOAD = {
+  to: "person@example.com",
+  name: "Person",
+  code: "123456",
+  expiresInMinutes: 10,
+};
+
+test("mfa-email requires the studio token", async () => {
+  const res = await request(app).post("/api/studio/mfa-email").send(MFA_PAYLOAD);
+  assert.equal(res.status, 401);
+});
+
+test("mfa-email rejects malformed payloads with 400", async () => {
+  const invalidPayloads = [
+    { ...MFA_PAYLOAD, to: "not-an-email" },
+    { ...MFA_PAYLOAD, to: `${"a".repeat(195)}@example.com` },
+    { ...MFA_PAYLOAD, to: undefined },
+    { ...MFA_PAYLOAD, name: 42 },
+    { ...MFA_PAYLOAD, name: "N".repeat(101) },
+    { ...MFA_PAYLOAD, code: "12345" },
+    { ...MFA_PAYLOAD, code: "1234567" },
+    { ...MFA_PAYLOAD, code: "abcdef" },
+    { ...MFA_PAYLOAD, code: 123456 },
+    { ...MFA_PAYLOAD, expiresInMinutes: 0 },
+    { ...MFA_PAYLOAD, expiresInMinutes: 61 },
+    { ...MFA_PAYLOAD, expiresInMinutes: 1.5 },
+    { ...MFA_PAYLOAD, expiresInMinutes: "10" },
+  ];
+
+  for (const payload of invalidPayloads) {
+    const res = await studio("post", "/mfa-email").send(payload);
+    assert.equal(res.status, 400);
+    assert.doesNotMatch(JSON.stringify(res.body), /123456/);
+  }
+});
+
+test("mfa-email returns 503 when email delivery is disabled", async () => {
+  const previousEnabled = process.env.EMAIL_ENABLED;
+  const previousSend = emailService.sendMfaCode;
+  let called = false;
+  process.env.EMAIL_ENABLED = "false";
+  emailService.sendMfaCode = async () => {
+    called = true;
+    return { messageId: "should-not-send" };
+  };
+
+  try {
+    const res = await studio("post", "/mfa-email").send(MFA_PAYLOAD);
+    assert.equal(res.status, 503);
+    assert.deepEqual(res.body, {
+      message: "Email delivery is not configured",
+    });
+    assert.equal(called, false);
+  } finally {
+    process.env.EMAIL_ENABLED = previousEnabled;
+    emailService.sendMfaCode = previousSend;
+  }
+});
+
+test("mfa-email sends through the email service when configured", async () => {
+  const previousConfigured = emailService.isConfigured;
+  const previousSend = emailService.sendMfaCode;
+  const sent = [];
+  emailService.isConfigured = () => true;
+  emailService.sendMfaCode = async (payload) => {
+    sent.push(payload);
+    return { messageId: "test" };
+  };
+
+  try {
+    const res = await studio("post", "/mfa-email").send({
+      ...MFA_PAYLOAD,
+      to: " Person@Example.com ",
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { sent: true });
+    assert.deepEqual(sent, [
+      {
+        to: "person@example.com",
+        name: "Person",
+        code: "123456",
+        expiresInMinutes: 10,
+      },
+    ]);
+    assert.doesNotMatch(JSON.stringify(res.body), /123456/);
+
+    const unnamed = await studio("post", "/mfa-email").send({
+      to: "person@example.com",
+      code: "654321",
+      expiresInMinutes: 5,
+    });
+    assert.equal(unnamed.status, 200);
+    assert.equal(sent[1].name, "there");
+    assert.equal(sent[1].code, "654321");
+    assert.equal(sent[1].expiresInMinutes, 5);
+  } finally {
+    emailService.isConfigured = previousConfigured;
+    emailService.sendMfaCode = previousSend;
+  }
+});
+
+test("mfa-email reports delivery failures without leaking the code", async () => {
+  const previousConfigured = emailService.isConfigured;
+  const previousSend = emailService.sendMfaCode;
+  const previousError = console.error;
+  const logs = [];
+  emailService.isConfigured = () => true;
+  emailService.sendMfaCode = async () => {
+    throw new Error("Failed to send email");
+  };
+  console.error = (...args) => logs.push(args.join(" "));
+
+  try {
+    const res = await studio("post", "/mfa-email").send(MFA_PAYLOAD);
+    assert.equal(res.status, 502);
+    assert.deepEqual(res.body, {
+      message: "Failed to send verification email",
+    });
+    assert.doesNotMatch(JSON.stringify(res.body), /123456/);
+    assert.ok(logs.length > 0);
+    assert.ok(logs.every((line) => !line.includes("123456")));
+    assert.ok(logs.every((line) => !line.includes(TOKEN)));
+  } finally {
+    console.error = previousError;
+    emailService.isConfigured = previousConfigured;
+    emailService.sendMfaCode = previousSend;
+  }
 });
 
 // ==================== HANDOFF ====================
