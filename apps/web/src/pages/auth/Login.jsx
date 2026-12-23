@@ -90,7 +90,7 @@ export default function Login() {
   const verifyInFlight = useRef(false);
   const autoHandoffAttempted = useRef(false);
 
-  const startCrmHandoff = useCallback(async () => {
+  const startCrmHandoff = useCallback(async (expectedEmail = "") => {
     if (handoffInFlight.current) return;
     handoffInFlight.current = true;
     setHandoffBusy(true);
@@ -117,7 +117,7 @@ export default function Login() {
     } catch (err) {
       // A timed-out or interrupted response can still have completed the
       // cross-origin session write. Check for it before forcing another code.
-      if (crmOrigin && (await hasCrmSession(crmOrigin))) {
+      if (crmOrigin && (await hasCrmSession(crmOrigin, expectedEmail))) {
         window.location.assign(`${crmOrigin}/app/studio`);
         return;
       }
@@ -154,7 +154,7 @@ export default function Login() {
 
     autoHandoffAttempted.current = true;
     const timer = window.setTimeout(() => {
-      void startCrmHandoff();
+      void startCrmHandoff(user.email || "");
     }, 0);
     return () => window.clearTimeout(timer);
   }, [startCrmHandoff]);
@@ -175,7 +175,10 @@ export default function Login() {
         await verifyCrmMfa(mfa.crmOrigin, mfa.challengeToken, code);
         window.location.assign(`${mfa.crmOrigin}/app/studio`);
       } catch (err) {
-        if (await hasCrmSession(mfa.crmOrigin)) {
+        if (
+          (err?.status === undefined || err?.status >= 500) &&
+          (await hasCrmSession(mfa.crmOrigin, loginEmail || form.email))
+        ) {
           window.location.assign(`${mfa.crmOrigin}/app/studio`);
           return;
         }
@@ -218,7 +221,7 @@ export default function Login() {
       setLoginEmail(data.user?.email || email);
 
       if (canUseCrm(data.user)) {
-        await startCrmHandoff();
+        await startCrmHandoff(data.user?.email || email);
         return;
       }
 
@@ -369,7 +372,7 @@ export default function Login() {
           <button
             type="button"
             disabled={handoffBusy || mfaBusy}
-            onClick={() => void startCrmHandoff()}
+            onClick={() => void startCrmHandoff(loginEmail || form.email)}
             className={SECONDARY_BUTTON}
           >
             {handoffBusy ? "Sending a new code…" : "Send a new code"}
@@ -466,7 +469,9 @@ export default function Login() {
                 <button
                   type="button"
                   disabled={handoffBusy}
-                  onClick={() => void startCrmHandoff()}
+                  onClick={() =>
+                    void startCrmHandoff(loginEmail || form.email)
+                  }
                   className="flex-1 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 font-black uppercase tracking-widest text-red-200 transition-colors hover:bg-red-400/20 disabled:cursor-wait disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
                 >
                   {handoffBusy ? "Retrying…" : "Retry CRM handoff"}
