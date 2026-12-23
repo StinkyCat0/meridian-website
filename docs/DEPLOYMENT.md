@@ -423,6 +423,11 @@ Required secrets in the repository's `production` environment:
 - `DEPLOY_SSH_KEY` — private key for the website deploy key only
 - `DEPLOY_KNOWN_HOSTS` — pinned `ssh-ed25519`/`rsa`/`ecdsa` host key line for `ssh.pursueeudaimonia.org`
 
+These four values are stored as environment secrets on the repository's `production` environment,
+not as repository-wide secrets. Rotate them in **Settings → Environments → production → Environment
+secrets**; values are never written to Git or deployment logs. The production checkout must have a
+clean tracked working tree before the workflow runs.
+
 The host side uses `/home/ssourin/.ssh/meridian-deploy-gateway.sh website`, installed from
 `deploy/ci/ssh-deploy-gateway.sh`, with `authorized_keys`:
 
