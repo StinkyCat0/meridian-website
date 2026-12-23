@@ -9,6 +9,7 @@ const ChatRoom = require('../models/ChatRoom');
 const ChatMessage = require('../models/ChatMessage');
 const { protect, admin } = require('../middleware/authMiddleware');
 const { rateLimit } = require('../middleware/rateLimit');
+const { rateLimit: expressRateLimit } = require('express-rate-limit');
 const {
   UPLOAD_DIR,
   reserveUpload,
@@ -22,7 +23,13 @@ const router = express.Router();
 
 // 20 uploads per IP per 10 minutes (the limiter self-disables in tests/dev).
 const uploadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
-const messageDeleteLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
+const messageDeleteLimiter = expressRateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
+});
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_ATTACHMENTS = 10;
