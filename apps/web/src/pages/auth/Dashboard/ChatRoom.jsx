@@ -43,49 +43,36 @@ export default function ChatRoom() {
   const socketRef = useRef(null);
   const fileInputRef = useRef(null);
   const sidebarRef = useRef(null);
+  const tempMessageIdRef = useRef(0);
 
   // Compute effective sidebar state: expanded if manually open OR hovering
   const isSidebarExpanded = sidebarOpen || isHoveringSidebar;
 
-  useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      navigate('/login');
-      return;
-    }
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
 
-    // Fetch user
-    fetch(apiUrl('/auth/me'), {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (!data._id) {
-          navigate('/login');
-          return;
-        }
-        setUser(data);
-        connectSocket(token, data);
-        fetchMessages(token, selectedRoom);
-      })
-      .catch(() => navigate('/login'))
-      .finally(() => setLoading(false));
+  const formatTime = (date) => {
+    return new Date(date).toLocaleTimeString('en-US', { 
+      hour: 'numeric', 
+      minute: '2-digit',
+      hour12: true 
+    });
+  };
 
-    // Close sidebar on mobile when clicking outside
-    const handleClickOutside = (event) => {
-      if (sidebarRef.current && !sidebarRef.current.contains(event.target) && window.innerWidth < 1024) {
-        setSidebarOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      if (socketRef.current) {
-        socketRef.current.emit('room:leave', selectedRoom);
-        socketRef.current.disconnect();
-      }
-    };
-  }, [navigate, selectedRoom]);
+  const formatFullTimestamp = (date) => {
+    return new Date(date).toLocaleString('en-US', { 
+      month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit',
+      hour12: true 
+    });
+  };
+
+  const formatFileSize = (bytes) => {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  };
 
   const connectSocket = (token, userData) => {
     socketRef.current = io(socketOrigin(), {
@@ -158,6 +145,67 @@ export default function ChatRoom() {
     }
   };
 
+  useEffect(() => {
+    const token = getToken();
+    if (!token) {
+      navigate('/login');
+      return;
+    }
+
+    // Fetch user
+    fetch(apiUrl('/auth/me'), {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (!data._id) {
+          navigate('/login');
+          return;
+        }
+        setUser(data);
+        connectSocket(token, data);
+        fetchMessages(token, selectedRoom);
+      })
+      .catch(() => navigate('/login'))
+      .finally(() => setLoading(false));
+
+    // Close sidebar on mobile when clicking outside
+    const handleClickOutside = (event) => {
+      if (sidebarRef.current && !sidebarRef.current.contains(event.target) && window.innerWidth < 1024) {
+        setSidebarOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      if (socketRef.current) {
+        socketRef.current.emit('room:leave', selectedRoom);
+        socketRef.current.disconnect();
+      }
+    };
+  }, [navigate, selectedRoom]);
+
+  const uploadAttachment = async (file, token) => {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await fetch(apiUrl('/chat/upload'), {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData,
+      });
+
+      if (!res.ok) throw new Error('Upload failed');
+      const data = await res.json();
+      return data.attachment;
+    } catch (err) {
+      console.error('Upload error:', err);
+      setError('Failed to upload file');
+      return null;
+    }
+  };
+
   const sendMessage = async (e) => {
     e.preventDefault();
     if ((!newMessage.trim() && !selectedAttachment) || !user) return;
@@ -182,7 +230,8 @@ export default function ChatRoom() {
         messageData.parentId = replyingTo._id;
       }
 
-      const tempId = `temp-${Date.now()}`;
+      tempMessageIdRef.current += 1;
+      const tempId = `temp-${tempMessageIdRef.current}`;
       const tempMessage = {
         _id: tempId,
         roomId: selectedRoom,
@@ -240,27 +289,6 @@ export default function ChatRoom() {
     } catch (err) {
       console.error('Send error:', err);
       setError('Network error');
-    }
-  };
-
-  const uploadAttachment = async (file, token) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    try {
-      const res = await fetch(apiUrl('/chat/upload'), {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: formData,
-      });
-
-      if (!res.ok) throw new Error('Upload failed');
-      const data = await res.json();
-      return data.attachment;
-    } catch (err) {
-      console.error('Upload error:', err);
-      setError('Failed to upload file');
-      return null;
     }
   };
 
@@ -333,32 +361,6 @@ export default function ChatRoom() {
       file,
     });
     setShowFileUpload(false);
-  };
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const formatTime = (date) => {
-    return new Date(date).toLocaleTimeString('en-US', { 
-      hour: 'numeric', 
-      minute: '2-digit',
-      hour12: true 
-    });
-  };
-
-  const formatFullTimestamp = (date) => {
-    return new Date(date).toLocaleString('en-US', { 
-      month: 'short', day: 'numeric',
-      hour: 'numeric', minute: '2-digit',
-      hour12: true 
-    });
-  };
-
-  const formatFileSize = (bytes) => {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
 
   const toggleThread = (messageId) => {
