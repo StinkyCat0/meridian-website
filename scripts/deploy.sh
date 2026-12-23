@@ -9,15 +9,19 @@
 #                          (default: /usr/share/nginx/meridianstudios.org)
 #   PM2_NAME               PM2 process name (default: meridian-backend)
 #   PORT                   API port used by the health check (default: 2000)
+#   NGINX_CHECK_URL        local nginx check URL (default: http://[::1]/)
+#   WEB_HOST               Host header served by nginx (default: meridianstudios.org)
+#   MERIDIAN_WEBSITE_STATE_DIR  deploy state directory (default: /home/ssourin/meridian-website-data)
 #   ALLOW_CUSTOM_WEB_ROOT  set to 1 to allow a WEB_ROOT without "meridianstudios"
+#   ALLOW_NON_MAIN         set to 1 to deploy a non-main branch intentionally
 #
 # The API is managed by deploy/pm2/ecosystem.config.cjs. If the live PM2
 # process still points at the pre-monorepo script, this script recreates it from
 # that config after the syntax checks pass.
 #
-# This is the manual host-deploy counterpart to .github/workflows/deploy.yml.
-# nginx is the only public listener; this script never edits nginx config and
-# never invokes sudo.
+# Invoked by the restricted GitHub Actions SSH gateway and usable manually as
+# a fallback. nginx is the only public listener; this script never edits nginx
+# config and never invokes sudo.
 set -euo pipefail
 # Some automation shells export a lowercase `uid`; PM2 forwards it to
 # child_process.spawn, whose options.uid must be numeric.
@@ -26,6 +30,17 @@ unset uid
 umask 022
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+BRANCH="$(git symbolic-ref --short -q HEAD || true)"
+if [ "${ALLOW_NON_MAIN:-0}" != "1" ] && [ "$BRANCH" != "main" ]; then
+  echo "error: refusing to deploy branch '${BRANCH:-detached}'; switch to main first" >&2
+  exit 1
+fi
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "error: tracked working tree changes are present; commit or stash before deploying" >&2
+  exit 1
+fi
 
 if [ "${WEB_ROOT+x}" = "x" ] && [ -z "$WEB_ROOT" ]; then
   echo "error: WEB_ROOT is set but empty" >&2
@@ -46,6 +61,9 @@ fi
 
 PM2_NAME="${PM2_NAME:-meridian-backend}"
 API_PORT="${PORT:-2000}"
+NGINX_CHECK_URL="${NGINX_CHECK_URL:-http://[::1]/}"
+WEB_HOST="${WEB_HOST:-meridianstudios.org}"
+STATE_DIR="${MERIDIAN_WEBSITE_STATE_DIR:-/home/ssourin/meridian-website-data}"
 DIST="$ROOT/apps/web/dist"
 STAGE=""
 BACKUP=""
@@ -59,10 +77,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cd "$ROOT"
+command -v npm >/dev/null 2>&1 || { echo "error: npm is not installed" >&2; exit 1; }
+install -d -m 700 "$STATE_DIR"
+LOCK_HASH="$(sha256sum package-lock.json | awk '{print $1}')"
+LOCK_STATE="$STATE_DIR/.deploy-package-lock-sha256"
+if [ ! -d node_modules ] || [ ! -f "$LOCK_STATE" ] || [ "$(cat "$LOCK_STATE" 2>/dev/null || true)" != "$LOCK_HASH" ]; then
+  echo "==> Installing dependencies for package-lock.json"
+  if ! npm ci --no-audit --no-fund; then
+    echo "error: dependency installation failed; live services were not touched" >&2
+    exit 1
+  fi
+  printf '%s\n' "$LOCK_HASH" > "$LOCK_STATE"
+fi
 
 echo "==> Building web app"
-npm run build
+if ! npm run build; then
+  echo "error: web build failed; live services were not touched" >&2
+  exit 1
+fi
 
 if [ ! -f "$DIST/index.html" ]; then
   echo "error: build did not produce $DIST/index.html" >&2
@@ -76,24 +108,41 @@ if [ ! -f "$STAGE/index.html" ]; then
   echo "error: staged build is missing index.html" >&2
   exit 1
 fi
-
-PM2_AVAILABLE=0
-if command -v pm2 >/dev/null 2>&1; then
-  PM2_AVAILABLE=1
-  EXPECTED_SCRIPT="$(cd "$ROOT/apps/api" && pwd -P)/server.js"
-  ECOSYSTEM="$ROOT/deploy/pm2/ecosystem.config.cjs"
-
-  echo "==> Checking API and PM2 config syntax"
-  node --check "$EXPECTED_SCRIPT"
-  if [ ! -f "$ECOSYSTEM" ]; then
-    echo "error: PM2 ecosystem config not found at $ECOSYSTEM" >&2
-    exit 1
-  fi
-  node --check "$ECOSYSTEM"
+EXPECTED_ASSET="$(grep -oE 'assets/index-[^"]+\.js' "$STAGE/index.html" | head -1 || true)"
+if [ -z "$EXPECTED_ASSET" ]; then
+  echo "error: could not identify the built web entry asset" >&2
+  exit 1
 fi
+
+if ! command -v pm2 >/dev/null 2>&1; then
+  echo "error: pm2 is not installed; refusing to skip API reload and health verification" >&2
+  exit 1
+fi
+PM2_AVAILABLE=1
+EXPECTED_SCRIPT="$(cd "$ROOT/apps/api" && pwd -P)/server.js"
+ECOSYSTEM="$ROOT/deploy/pm2/ecosystem.config.cjs"
+
+echo "==> Checking API and PM2 config syntax"
+node --check "$EXPECTED_SCRIPT"
+if [ ! -f "$ECOSYSTEM" ]; then
+  echo "error: PM2 ecosystem config not found at $ECOSYSTEM" >&2
+  exit 1
+fi
+node --check "$ECOSYSTEM"
 
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="$WEB_ROOT.backup-$TIMESTAMP"
+restore_web() {
+  if [ "$BACKUP_CREATED" = "1" ] && [ -d "$BACKUP" ]; then
+    if command -v rsync >/dev/null 2>&1; then
+      rsync -a --delete "$BACKUP/" "$WEB_ROOT/" || true
+    else
+      rm -rf "$WEB_ROOT"
+      mv "$BACKUP" "$WEB_ROOT" || true
+    fi
+    echo "restored previous web build from $BACKUP" >&2
+  fi
+}
 
 echo "==> Publishing build to $WEB_ROOT"
 install -d "$(dirname "$WEB_ROOT")"
@@ -107,14 +156,13 @@ if command -v rsync >/dev/null 2>&1; then
   # still hold the previous index.html. Copy new assets without deleting old.
   if ! rsync -a --delete --delay-updates --chmod=F644,D755 \
     --exclude='assets/***' "$STAGE/" "$WEB_ROOT/"; then
-    echo "error: rsync failed; the live site may be partially updated." >&2
-    if [ "$BACKUP_CREATED" = "1" ]; then
-      echo "restore it with: rsync -a --delete '$BACKUP/' '$WEB_ROOT/'" >&2
-    fi
+    echo "error: rsync failed; restoring previous web build" >&2
+    restore_web
     exit 1
   fi
   if ! rsync -a --chmod=F644,D755 "$STAGE/assets/" "$WEB_ROOT/assets/"; then
-    echo "error: asset sync failed; the live site may be partially updated." >&2
+    echo "error: asset sync failed; restoring previous web build" >&2
+    restore_web
     exit 1
   fi
 else
@@ -179,16 +227,18 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
   echo "==> Waiting for http://127.0.0.1:${API_PORT}/api/health"
   HEALTHY=0
   for _ in $(seq 1 20); do
-    CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 \
+    BODY="$(curl -sS --noproxy '*' -fsS --max-time 2 \
       "http://127.0.0.1:${API_PORT}/api/health" 2>/dev/null || true)"
-    if [ "$CODE" = "200" ]; then
+    if printf '%s' "$BODY" | grep -q '"status":"ok"' &&
+      printf '%s' "$BODY" | grep -q '"database":"up"'; then
       HEALTHY=1
       break
     fi
     sleep 1
   done
   if [ "$HEALTHY" != "1" ]; then
-    echo "error: API health check did not return 200 within 20s." >&2
+    echo "error: API health check did not return status ok/database up within 20s." >&2
+    restore_web
     echo "       Inspect with: pm2 logs '$PM2_NAME'" >&2
     exit 1
   fi
@@ -197,7 +247,17 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
     echo "warning: pm2 save failed; the process may not be restored after reboot" >&2
   fi
 else
-  echo "pm2 not found; skipped API reload and health check" >&2
+  echo "error: pm2 was not available; API reload and health verification did not run" >&2
+  exit 1
+fi
+
+echo "==> Verifying nginx serves the built entry asset"
+SERVED_HTML="$(curl --noproxy '*' -g -fsS --max-time 3 \
+  -H "Host: ${WEB_HOST}" "$NGINX_CHECK_URL" 2>/dev/null || true)"
+if ! printf '%s' "$SERVED_HTML" | grep -Fq "$EXPECTED_ASSET"; then
+  echo "error: nginx did not serve the new entry asset $EXPECTED_ASSET" >&2
+  restore_web
+  exit 1
 fi
 
 echo

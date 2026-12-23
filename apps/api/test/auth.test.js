@@ -198,31 +198,173 @@ test('wrong passwords increment attempts and lock at the configured threshold', 
 });
 
 test('verify-email consumes the hashed token and returns JSON', async () => {
-  const { user } = await createTestUser({
-    email: 'verify@example.com',
-    isVerified: false,
-  });
+  const previousCrmUrl = process.env.CRM_URL;
+  process.env.CRM_URL = '';
+  try {
+    const { user } = await createTestUser({
+      email: 'verify@example.com',
+      isVerified: false,
+    });
 
-  const rawToken = user.generateVerificationToken();
-  await user.save();
+    const rawToken = user.generateVerificationToken();
+    await user.save();
 
-  let stored = await User.findOne({ email: 'verify@example.com' });
-  assert.equal(stored.verificationToken, hashToken(rawToken));
-  assert.notEqual(stored.verificationToken, rawToken);
+    let stored = await User.findOne({ email: 'verify@example.com' });
+    assert.equal(stored.verificationToken, hashToken(rawToken));
+    assert.notEqual(stored.verificationToken, rawToken);
 
-  const res = await request(app)
-    .get('/api/auth/verify-email')
-    .query({ token: rawToken, email: 'verify@example.com' })
-    .set('Accept', 'application/json');
+    const res = await request(app)
+      .get('/api/auth/verify-email')
+      .query({ token: rawToken, email: 'verify@example.com' })
+      .set('Accept', 'application/json');
 
-  assert.equal(res.status, 200);
-  assert.equal(res.body.verified, true);
-  assert.equal(res.body.message, 'Email verified successfully');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.verified, true);
+    assert.equal(res.body.message, 'Email verified successfully');
 
-  stored = await User.findOne({ email: 'verify@example.com' });
-  assert.equal(stored.isVerified, true);
-  assert.equal(stored.verificationToken, undefined);
-  assert.equal(stored.verificationTokenExpires, undefined);
+    stored = await User.findOne({ email: 'verify@example.com' });
+    assert.equal(stored.isVerified, true);
+    assert.equal(stored.verificationToken, undefined);
+    assert.equal(stored.verificationTokenExpires, undefined);
+  } finally {
+    if (previousCrmUrl === undefined) delete process.env.CRM_URL;
+    else process.env.CRM_URL = previousCrmUrl;
+  }
+});
+
+test('verify-email provisions the CRM account before marking verified', async () => {
+  const previousFetch = global.fetch;
+  const previousCrmUrl = process.env.CRM_URL;
+  const previousToken = process.env.STUDIO_API_TOKEN;
+  const token = 'test-studio-token-for-verify';
+  process.env.CRM_URL = 'https://crm.mock.example/';
+  process.env.STUDIO_API_TOKEN = token;
+
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({
+        created: true,
+        user: { id: 'crm-user-1', email: 'newcrm@example.com' },
+        workspace: { id: 'ws-1', name: "Alice Example's workspace", slug: 'alice-example' },
+        role: 'OWNER',
+      }),
+    };
+  };
+
+  try {
+    const { user } = await createTestUser({
+      name: 'Alice Example',
+      email: 'newcrm@example.com',
+      isVerified: false,
+    });
+    const rawToken = user.generateVerificationToken();
+    await user.save();
+
+    const res = await request(app)
+      .get('/api/auth/verify-email')
+      .query({ token: rawToken, email: 'newcrm@example.com' })
+      .set('Accept', 'application/json');
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.verified, true);
+    assert.equal(calls.length, 1);
+    const call = calls[0];
+    assert.equal(call.url, 'https://crm.mock.example/api/v1/public/website-account');
+    assert.equal(call.options.method, 'POST');
+    assert.equal(call.options.headers['Content-Type'], 'application/json');
+    assert.equal(call.options.headers['x-meridian-studio-token'], token);
+    const payload = JSON.parse(call.options.body);
+    assert.equal(payload.name, 'Alice Example');
+    assert.equal(payload.email, 'newcrm@example.com');
+    assert.equal(payload.workspaceName, "Alice Example's workspace");
+    assert.ok(payload.workspaceName.length <= 80);
+
+    const stored = await User.findOne({ email: 'newcrm@example.com' });
+    assert.equal(stored.isVerified, true);
+    assert.equal(stored.access.canAccessCrm, true);
+    assert.equal(stored.verificationToken, undefined);
+    assert.equal(stored.verificationTokenExpires, undefined);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousCrmUrl === undefined) delete process.env.CRM_URL;
+    else process.env.CRM_URL = previousCrmUrl;
+    if (previousToken === undefined) delete process.env.STUDIO_API_TOKEN;
+    else process.env.STUDIO_API_TOKEN = previousToken;
+  }
+});
+
+test('verify-email leaves the account unverified when CRM provisioning fails', async () => {
+  const previousFetch = global.fetch;
+  const previousCrmUrl = process.env.CRM_URL;
+  const previousToken = process.env.STUDIO_API_TOKEN;
+  process.env.CRM_URL = 'https://crm.mock.example';
+  process.env.STUDIO_API_TOKEN = 'test-studio-token-for-verify-failure';
+
+  let fail = true;
+  global.fetch = async () =>
+    fail
+      ? { ok: false, status: 500, json: async () => ({ message: 'boom' }) }
+      : {
+          ok: true,
+          status: 200,
+          json: async () => ({ created: false }),
+        };
+
+  try {
+    const { user } = await createTestUser({
+      name: 'Retry Customer',
+      email: 'retrycrm@example.com',
+      isVerified: false,
+    });
+    const rawToken = user.generateVerificationToken();
+    await user.save();
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = user.verificationTokenExpires.getTime();
+
+    const failed = await request(app)
+      .get('/api/auth/verify-email')
+      .query({ token: rawToken, email: 'retrycrm@example.com' })
+      .set('Accept', 'application/json');
+
+    assert.equal(failed.status, 502);
+    assert.equal(
+      failed.body.message,
+      'Email verified, but your workspace could not be created. Please try again shortly.',
+    );
+
+    let stored = await User.findOne({ email: 'retrycrm@example.com' });
+    assert.equal(stored.isVerified, false);
+    assert.equal(stored.access.canAccessCrm, false);
+    assert.equal(stored.verificationToken, tokenHash);
+    assert.ok(stored.verificationTokenExpires);
+    assert.equal(stored.verificationTokenExpires.getTime(), expiresAt);
+
+    // The verification token is still valid, so a retry can succeed.
+    fail = false;
+    const retried = await request(app)
+      .get('/api/auth/verify-email')
+      .query({ token: rawToken, email: 'retrycrm@example.com' })
+      .set('Accept', 'application/json');
+
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.verified, true);
+
+    stored = await User.findOne({ email: 'retrycrm@example.com' });
+    assert.equal(stored.isVerified, true);
+    assert.equal(stored.access.canAccessCrm, true);
+    assert.equal(stored.verificationToken, undefined);
+    assert.equal(stored.verificationTokenExpires, undefined);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousCrmUrl === undefined) delete process.env.CRM_URL;
+    else process.env.CRM_URL = previousCrmUrl;
+    if (previousToken === undefined) delete process.env.STUDIO_API_TOKEN;
+    else process.env.STUDIO_API_TOKEN = previousToken;
+  }
 });
 
 test('verify-email rejects an invalid token', async () => {

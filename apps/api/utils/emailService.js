@@ -14,6 +14,15 @@ function escapeText(value) {
   return String(value ?? '');
 }
 
+function appUrl() {
+  // FRONTEND_URL is a comma-separated CORS allowlist in production. Email
+  // links must use one origin, not the whole list.
+  const first = String(process.env.FRONTEND_URL || '')
+    .split(',')[0]
+    .trim();
+  return first.replace(/\/+$/, '');
+}
+
 function debugLog(message) {
   if (process.env.DEBUG === 'true') {
     console.log(`✉️ ${message}`);
@@ -97,7 +106,7 @@ class EmailService {
   }
 
   async sendVerification(user, token) {
-    const verifyUrl = `${(process.env.FRONTEND_URL || '').replace(/\/+$/, '')}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
+    const verifyUrl = `${appUrl()}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
     const name = escapeHtml(user.name);
     const safeUrl = escapeHtml(verifyUrl);
 
@@ -125,7 +134,7 @@ class EmailService {
   }
 
   async sendPasswordReset(user, token) {
-    const resetUrl = `${(process.env.FRONTEND_URL || '').replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
+    const resetUrl = `${appUrl()}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(user.email)}`;
     const name = escapeHtml(user.name);
     const safeUrl = escapeHtml(resetUrl);
 
@@ -177,6 +186,36 @@ class EmailService {
         </html>
       `,
       text: `New Contact Form Submission\n\nFrom: ${escapeText(name)} <${escapeText(email)}>\nSubject: ${safeSubjectText}\n\n${escapeText(message)}`,
+    });
+  }
+
+  async sendMfaCode({ to, name, code, expiresInMinutes }) {
+    const safeName = escapeHtml(name || 'there');
+    const safeCode = escapeHtml(code);
+    const safeMinutes = escapeHtml(expiresInMinutes);
+    const textName = escapeText(name || 'there');
+    const textCode = escapeText(code);
+    const textMinutes = escapeText(expiresInMinutes);
+
+    return this.send({
+      to,
+      subject: 'Your Meridian verification code',
+      html: `
+        <!DOCTYPE html>
+        <html>
+        <body style="font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+          <h1 style="color: #4f46e5; font-size: 20px;">Your Meridian verification code</h1>
+          <p>Hi ${safeName},</p>
+          <p>Use this code to finish verifying your identity:</p>
+          <p style="font-family: monospace; font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #111; margin: 24px 0;">${safeCode}</p>
+          <p>This code expires in ${safeMinutes} minutes.</p>
+          <p style="color: #666; font-size: 14px;">If you did not request this code, ignore this email.</p>
+          <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+          <p style="color: #999; font-size: 12px;">© Meridian Studios</p>
+        </body>
+        </html>
+      `,
+      text: `Your Meridian verification code\n\nHi ${textName},\n\nUse this code to finish verifying your identity:\n\n${textCode}\n\nThis code expires in ${textMinutes} minutes.\n\nIf you did not request this code, ignore this email.`,
     });
   }
 }

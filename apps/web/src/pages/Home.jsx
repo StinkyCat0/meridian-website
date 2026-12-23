@@ -1,5 +1,5 @@
 // src/pages/Home.jsx — Meridian Studios Splash
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Sparkles, Code, Palette, Heart, Shirt, Eye } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -53,6 +53,51 @@ const FlyingPlane = () => {
       </svg>
     </motion.div>
   );
+};
+
+const ORBS = [
+  { rgb: '34 211 238', size: 880, blur: '120px', top: '-6vh', left: '10%', drift: 'orb-drift-a' },
+  { rgb: '147 51 234', size: 760, blur: '100px', top: '62vh', left: '56%', drift: 'orb-drift-b' },
+  { rgb: '37 99 235', size: 680, blur: '110px', top: '30vh', left: '-4%', drift: 'orb-drift-c' },
+];
+
+// ✨ Three soft orbs: each lights up once at a random moment, then wanders.
+// Randomised once per mount; motion itself is CSS (transform only).
+const OrbField = () => {
+  const orbs = useMemo(
+    () =>
+      ORBS.map((orb) => ({
+        ...orb,
+        enterDelay: (0.2 + Math.random() * 4.6).toFixed(2),
+        enterDuration: (1.4 + Math.random() * 1.6).toFixed(2),
+        driftDuration: Math.round(46 + Math.random() * 32),
+        driftDirection: Math.random() < 0.5 ? 'alternate' : 'normal',
+      })),
+    []
+  );
+
+  return orbs.map((orb, index) => (
+    <div
+      key={index}
+      aria-hidden="true"
+      className="orb"
+      style={{
+        '--orb-rgb': orb.rgb,
+        '--orb-size': `${orb.size}px`,
+        '--orb-blur': orb.blur,
+        '--orb-enter-delay': `${orb.enterDelay}s`,
+        '--orb-enter-duration': `${orb.enterDuration}s`,
+        '--orb-drift': orb.drift,
+        '--orb-drift-duration': `${orb.driftDuration}s`,
+        '--orb-drift-direction': orb.driftDirection,
+        top: orb.top,
+        left: orb.left,
+      }}
+    >
+      <span className="orb-glow" />
+      <span className="orb-rim" />
+    </div>
+  ));
 };
 
 const Home = () => {
@@ -124,12 +169,8 @@ const Home = () => {
       {/* ✈️ Flying Plane — noninvasive, at the top, appears after page loads */}
       <FlyingPlane />
 
-      {/* ✨ AGGRESSIVE NEOCONTEMPORARY BACKGROUND */}
-      {/* Cyan glow orb - larger and more visible */}
-      <div className="absolute top-0 left-1/4 w-[900px] h-[900px] bg-cyan-500/20 rounded-full blur-[120px] pointer-events-none animate-pulse" />
-      
-      {/* Purple glow orb - larger and more visible */}
-      <div className="absolute bottom-0 right-1/4 w-[700px] h-[700px] bg-purple-600/20 rounded-full blur-[100px] pointer-events-none animate-pulse" /> 
+      {/* ✨ Ambient orbs: soft, drifting, lit at random intervals */}
+      <OrbField />
 
       {/* HERO */}
       <section className="relative min-h-screen flex flex-col justify-center px-6 max-w-7xl mx-auto">
