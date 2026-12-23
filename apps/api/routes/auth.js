@@ -372,9 +372,9 @@ router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
     const code = crypto.randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + CrmHandoff.CRM_HANDOFF_TTL_MS);
 
-    // Keep one active handoff per account so retries do not accumulate stale
-    // unused records. Used records remain until their TTL expiry.
-    await CrmHandoff.deleteMany({ userId: req.user._id, usedAt: null });
+    // Keep one handoff record per account so retries do not accumulate stale
+    // records. Handoffs are short-lived and single-use.
+    await CrmHandoff.deleteMany({ userId: req.user._id });
     await CrmHandoff.create({
       codeHash: hashToken(code),
       userId: req.user._id,
