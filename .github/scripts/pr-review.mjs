@@ -1,7 +1,7 @@
 /**
  * Meridian PR review bot.
  *
- * Runs from the trusted base commit of a `pull_request_target` workflow. It never
+ * Runs from the trusted base commit of a `pull_request` workflow. It never
  * checks out, installs, or executes pull request code: the only inputs are GitHub
  * REST metadata and file contents for changed files. The token is never printed.
  *
@@ -32,7 +32,7 @@ const CONFLICT_MARKERS = [/^<{7,}/, /^>{7,}/];
 const UNTRUSTED_REF_SOURCE = 'github\\.event\\.pull_request\\.head\\.(?:sha|ref)|github\\.head_ref';
 
 // Only a checkout target matters: `ref: <untrusted ref>` or a git fetch/checkout
-// command. A pull_request_target workflow may legitimately pass the head SHA to a
+// command. A pull_request workflow may legitimately pass the head SHA to a
 // read-only API script through `env:` (this bot does exactly that).
 const UNTRUSTED_CHECKOUT_RE = new RegExp(
   `(?:\\bref\\s*:[^\\n]*(?:${UNTRUSTED_REF_SOURCE})|` +

@@ -7,9 +7,9 @@ loopback-only Node process managed by PM2. The repository ships the nginx and PM
 reviewable files under `deploy/`; the host copies them into place by hand.
 
 > **Nothing in CI or the deploy workflow installs nginx configuration.** `.github/workflows/ci.yml`
-> runs lint, build, dependency audit and API tests; it does not deploy. The deployment workflow (when
-> enabled) publishes the web build and restarts the API. Installing or reloading nginx remains a
-> manual, reviewed host operation.
+> runs lint, build, dependency audit and API tests. After it succeeds on `main`,
+> `.github/workflows/deploy.yml` publishes the website build and restarts the API over restricted
+> SSH. Installing or reloading nginx remains a manual, reviewed host operation.
 
 ## Topology
 
@@ -28,6 +28,39 @@ dynamic paths to `127.0.0.1:2000`.
 
 The tunnel itself (credentials, ingress rules, DNS) is managed outside this repository. Do not commit
 tunnel credentials or Cloudflare API tokens.
+
+## Local development (never port 2000)
+
+Port **2000** belongs to the PM2-managed production API on the live host and must never be used by a
+local Mongo-backed dev process. A local API that takes 2000 either fails to bind or, worse, serves
+development data to production traffic, so `apps/api/server.js` refuses to start when:
+
+- `NODE_ENV` is not `production`, and
+- `PORT` is 2000, and
+- `MONGO_URI` points at a local MongoDB (`mongodb://127.0.0.1` or `mongodb://localhost`), and
+- `ALLOW_LOCAL_PORT_2000` is not `1`.
+
+It prints `Refusing to bind a local Mongo API to live port 2000; use PORT=2100.` and exits with
+status 1. Only set `ALLOW_LOCAL_PORT_2000=1` on a machine that has no production API.
+
+Separately, `NODE_ENV=production` with a `127.0.0.1`/`localhost` `MONGO_URI` refuses to start:
+`Refusing to start production API with a localhost MONGO_URI; use the managed cluster URI.` This
+prevents a production process from silently using the development database.
+
+Local setup:
+
+```bash
+# apps/api/.env
+PORT=2100
+MONGO_URI=mongodb://127.0.0.1:27017/meridian
+
+# apps/web/.env.development.local (Vite dev proxy target; defaults to 2100)
+VITE_API_PROXY_TARGET=http://127.0.0.1:2100
+```
+
+`apps/web/vite.config.js` proxies `/api`, `/socket.io` and `/uploads` to
+`VITE_API_PROXY_TARGET`, so the browser still uses same-origin URLs. Do not point it at the
+production port on a host that serves the live site.
 
 ## Prerequisites
 
@@ -177,6 +210,10 @@ then target `127.0.0.1:80` explicitly.
   the shared map, disables proxy buffering, and allows long idle connections. `/uploads/` is
   proxy-only with no directory listing. The live host previously lacked the Socket.IO and uploads
   locations, which broke chat and attachments; both are required.
+- **Studio API is not public.** `location ^~ /api/studio { return 404; }` sits ahead of the `^~ /api/`
+  prefix in both listeners (the single `server` block serves port 80 and 443). The CRM's Studio
+  surfaces call `/api/studio/*` server-to-server over loopback; never expose that path publicly, and
+  keep the block when editing the API locations.
 - **Client address.** nginx sends exactly one `X-Forwarded-For` value, normalized from
   `CF-Connecting-IP` on the tunnel listener or `$remote_addr` on 443. The API trusts exactly one
   proxy hop (`TRUST_PROXY=1`). Never expose the loopback listener to untrusted networks, or
@@ -364,28 +401,50 @@ WEB_ROOT=/usr/share/nginx/meridianstudios.org PM2_NAME=meridian-backend npm run 
 ```
 
 `scripts/deploy.sh` builds the SPA, verifies the staged `index.html`, backs up the previous web
-root, publishes with rsync (or a directory swap fallback), and reloads the PM2 process. If the live
-process still points at the pre-monorepo `backend/server.js` path, it deletes and recreates it from
-`deploy/pm2/ecosystem.config.cjs` only after both files pass `node --check`, then polls the loopback
-health endpoint. It does not touch nginx, does not run migrations, and does not read `.env` for you.
+root, publishes with rsync (or a directory swap fallback), reloads the PM2 process, checks the
+loopback API health body (`status: ok`, `database: up`), and verifies nginx serves the built entry
+asset. If the live process still points at the pre-monorepo `backend/server.js` path, it deletes and
+recreates it from `deploy/pm2/ecosystem.config.cjs` only after both files pass `node --check`. It
+never touches nginx config, runs migrations, or reads `.env`; dependencies are reinstalled only
+when `package-lock.json` changes. A failed publish or health/asset check restores the previous web
+root.
 
-### Manual GitHub Actions deploy
+### GitHub Actions deploy
 
-`.github/workflows/deploy.yml` is `workflow_dispatch` only and uses the `production` environment, so
-it cannot deploy on a push. Inputs:
+`.github/workflows/deploy.yml` runs automatically when the `CI` workflow succeeds for a push to
+`main`, and can also be dispatched manually with a required `reason`. It uses the `production`
+environment and deploys the exact commit SHA only after its SSH gateway verifies that SHA is
+`origin/main` on the production checkout. No pull-request code is executed in the deploy job.
 
-- `ref` (default `main`)
-- `install_dependencies` (default `false`) — run `npm ci --omit=dev` on the host before reload
-- `reload_nginx` (default `false`) — only runs `sudo -n nginx -t` then `sudo -n systemctl reload nginx`; it never edits config
-- `reason` (required)
+Required secrets in the repository's `production` environment:
 
-Required secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`; optional
-`DEPLOY_PORT`, `DEPLOY_PATH`, `WEB_ROOT`, `PM2_NAME`, `API_PORT`. The host key is pinned from the
-known-hosts secret; `StrictHostKeyChecking=no` and `ssh-keyscan` are not used. The first deploy
-migrates `meridian-backend` from the stale `backend/` path to `apps/api`, so review the health check
-and rollback below before dispatching. **The workflow never edits, installs, or reloads nginx
-configuration unless the opt-in validation/reload input is used.** nginx changes remain a separate
-reviewed host operation with `nginx -t`.
+- `DEPLOY_HOST` — `ssh.pursueeudaimonia.org` (the existing Cloudflare Tunnel SSH route)
+- `DEPLOY_USER` — `ssourin`
+- `DEPLOY_SSH_KEY` — private key for the website deploy key only
+- `DEPLOY_KNOWN_HOSTS` — pinned `ssh-ed25519`/`rsa`/`ecdsa` host key line for `ssh.pursueeudaimonia.org`
+
+These four values are stored as environment secrets on the repository's `production` environment,
+not as repository-wide secrets. Rotate them in **Settings → Environments → production → Environment
+secrets**; values are never written to Git or deployment logs. The production checkout must have a
+clean tracked working tree before the workflow runs.
+
+The host side uses `/home/ssourin/.ssh/meridian-deploy-gateway.sh website`, installed from
+`deploy/ci/ssh-deploy-gateway.sh`, with `authorized_keys`:
+
+```text
+restrict,command="/home/ssourin/.ssh/meridian-deploy-gateway.sh website" ssh-ed25519 AAAA... github-actions-meridian-website
+```
+
+The workflow pins the cloudflared version and SHA-256 digest, connects through
+`cloudflared access ssh`, verifies the host key with `StrictHostKeyChecking=yes`, and sends only
+`deploy <sha>`. The forced-command gateway accepts no other command, rejects a SHA that is not
+the current `origin/main`, disables local hooks during its fast-forward, and runs
+`scripts/deploy.sh`. It never uses `StrictHostKeyChecking=no` or `ssh-keyscan` and never exposes
+port 22 publicly. nginx configuration remains a separate reviewed host operation.
+
+If a deploy fails, the previous web root is retained at `/usr/share/nginx/meridianstudios.org.backup-*`.
+To roll back API code, check out the previous SHA from `main`, rebuild/reload, or run the manual
+rollback commands below. The host workspace is not automatically reset on failure.
 
 ## Rollback
 

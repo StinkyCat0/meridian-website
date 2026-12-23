@@ -17,6 +17,10 @@ export default {
   ],
   theme: {
     extend: {
+      // ✅ Loaded via <link> in index.html; Tailwind v4 defaults to the OS stack.
+      fontFamily: {
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
       // ✅ Glassy Chat Theme Colors
       colors: {
         'glass-bg': 'rgba(30, 41, 59, 0.6)',
