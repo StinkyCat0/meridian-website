@@ -22,6 +22,7 @@ const router = express.Router();
 
 // 20 uploads per IP per 10 minutes (the limiter self-disables in tests/dev).
 const uploadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
+const messageDeleteLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_ATTACHMENTS = 10;
@@ -66,8 +67,10 @@ const upload = multer({
 });
 
 async function removeFile(filename) {
-  if (!filename || !SAFE_UPLOAD_BASENAME.test(filename)) return;
-  await fs.promises.unlink(path.join(UPLOAD_DIR, filename)).catch(() => {});
+  if (!filename) return;
+  const safeName = path.basename(String(filename));
+  if (!SAFE_UPLOAD_BASENAME.test(safeName)) return;
+  await fs.promises.unlink(path.join(UPLOAD_DIR, safeName)).catch(() => {});
 }
 
 function uploadSingleFile(req, res, next) {
@@ -494,7 +497,7 @@ router.put('/messages/:id', async (req, res) => {
 // DELETE /api/chat/messages/:id - delete own message and its replies
 router.delete(
   '/messages/:id',
-  rateLimit({ windowMs: 60 * 1000, max: 120 }),
+  messageDeleteLimiter,
   async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
