@@ -65,16 +65,16 @@ const upload = multer({
   },
 });
 
-async function removeFile(filePath) {
-  if (!filePath) return;
-  await fs.promises.unlink(filePath).catch(() => {});
+async function removeFile(filename) {
+  if (!filename || !SAFE_UPLOAD_BASENAME.test(filename)) return;
+  await fs.promises.unlink(path.join(UPLOAD_DIR, filename)).catch(() => {});
 }
 
 function uploadSingleFile(req, res, next) {
   upload.single('file')(req, res, (error) => {
     if (!error) return next();
 
-    removeFile(req.file?.path);
+    removeFile(req.file?.filename);
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : error.status || 400;
     const message =
       error.code === 'LIMIT_FILE_SIZE'
@@ -492,7 +492,10 @@ router.put('/messages/:id', async (req, res) => {
 });
 
 // DELETE /api/chat/messages/:id - delete own message and its replies
-router.delete('/messages/:id', async (req, res) => {
+router.delete(
+  '/messages/:id',
+  rateLimit({ windowMs: 60 * 1000, max: 120 }),
+  async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const message = await ChatMessage.findById(req.params.id);
@@ -530,7 +533,8 @@ router.delete('/messages/:id', async (req, res) => {
 
   emitToRoom(req, roomId, 'message:deleted', { id: String(message._id), roomId });
   res.json({ message: 'Message deleted' });
-});
+  },
+);
 
 // POST /api/chat/messages/:id/react - toggle the current user's reaction
 router.post('/messages/:id/react', async (req, res) => {
@@ -594,7 +598,7 @@ router.post('/upload', uploadLimiter, uploadSingleFile, async (req, res, next) =
   try {
     reserved = await reserveUpload(req.user._id, req.file.size);
     if (!reserved) {
-      await removeFile(req.file.path);
+      await removeFile(req.file.filename);
       return res.status(413).json({ message: 'Upload exceeds your storage quota' });
     }
 
@@ -608,7 +612,7 @@ router.post('/upload', uploadLimiter, uploadSingleFile, async (req, res, next) =
     if (reserved) {
       await releaseUpload(req.user._id, req.file.size).catch(() => {});
     }
-    await removeFile(req.file.path);
+    await removeFile(req.file.filename);
     return next(error);
   }
 
