@@ -1,5 +1,5 @@
 // src/pages/auth/ResetPassword.jsx - Robust Password Reset UI
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -25,13 +25,7 @@ export default function ResetPassword() {
     newPassword: "",
     confirmPassword: "",
   });
-  const [status, setStatus] = useState("loading"); // loading, idle, success, error
-  const [message, setMessage] = useState("");
-  const [token, setToken] = useState("");
-  const [email, setEmail] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-
-  useEffect(() => {
+  const [initialParams] = useState(() => {
     try {
       // Extract token and email from URL query params
       const params = new URLSearchParams(location.search);
@@ -39,22 +33,30 @@ export default function ResetPassword() {
       const urlEmail = params.get("email");
 
       if (!urlToken || !urlEmail) {
-        setStatus("error");
-        setMessage(
-          "Invalid or expired reset link. Please request a new password reset.",
-        );
-        return;
+        return {
+          token: "",
+          email: "",
+          status: "error",
+          message:
+            "Invalid or expired reset link. Please request a new password reset.",
+        };
       }
 
-      setToken(urlToken);
-      setEmail(urlEmail);
-      setStatus("idle");
+      return { token: urlToken, email: urlEmail, status: "idle", message: "" };
     } catch (err) {
       console.error("ResetPassword init error:", err);
-      setStatus("error");
-      setMessage("An error occurred. Please try again.");
+      return {
+        token: "",
+        email: "",
+        status: "error",
+        message: "An error occurred. Please try again.",
+      };
     }
-  }, [location.search]);
+  });
+  const { token, email } = initialParams;
+  const [status, setStatus] = useState(initialParams.status); // loading, idle, success, error
+  const [message, setMessage] = useState(initialParams.message);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

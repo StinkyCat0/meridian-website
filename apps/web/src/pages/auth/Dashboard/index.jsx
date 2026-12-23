@@ -94,31 +94,31 @@ function ActionCard({
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [crmLoading, setCrmLoading] = useState(false);
-  const [crmError, setCrmError] = useState("");
-
-  useEffect(() => {
+  const [{ user, loading, shouldRedirect }] = useState(() => {
     // Get user from localStorage (set during login)
     const storedUser = localStorage.getItem("meridian_user");
     const token = localStorage.getItem("meridian_token");
 
     if (!token || !storedUser) {
       // Not authenticated, redirect to login
-      navigate("/login");
-      return;
+      return { user: null, loading: true, shouldRedirect: true };
     }
 
     try {
-      setUser(JSON.parse(storedUser));
+      return { user: JSON.parse(storedUser), loading: false, shouldRedirect: false };
     } catch (err) {
       console.error("Failed to parse user:", err);
-      navigate("/login");
-    } finally {
-      setLoading(false);
+      return { user: null, loading: false, shouldRedirect: true };
     }
-  }, [navigate]);
+  });
+  const [crmLoading, setCrmLoading] = useState(false);
+  const [crmError, setCrmError] = useState("");
+
+  useEffect(() => {
+    if (shouldRedirect) {
+      navigate("/login");
+    }
+  }, [navigate, shouldRedirect]);
 
   const handleLogout = () => {
     localStorage.removeItem("meridian_token");

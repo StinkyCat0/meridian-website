@@ -1,5 +1,5 @@
 // src/pages/Home.jsx — Meridian Studios Splash
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Sparkles, Code, Palette, Heart, Shirt, Eye } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -64,16 +64,14 @@ const ORBS = [
 // ✨ Three soft orbs: each lights up once at a random moment, then wanders.
 // Randomised once per mount; motion itself is CSS (transform only).
 const OrbField = () => {
-  const orbs = useMemo(
-    () =>
-      ORBS.map((orb) => ({
-        ...orb,
-        enterDelay: (0.2 + Math.random() * 4.6).toFixed(2),
-        enterDuration: (1.4 + Math.random() * 1.6).toFixed(2),
-        driftDuration: Math.round(46 + Math.random() * 32),
-        driftDirection: Math.random() < 0.5 ? 'alternate' : 'normal',
-      })),
-    []
+  const [orbs] = useState(() =>
+    ORBS.map((orb) => ({
+      ...orb,
+      enterDelay: (0.2 + Math.random() * 4.6).toFixed(2),
+      enterDuration: (1.4 + Math.random() * 1.6).toFixed(2),
+      driftDuration: Math.round(46 + Math.random() * 32),
+      driftDirection: Math.random() < 0.5 ? 'alternate' : 'normal',
+    }))
   );
 
   return orbs.map((orb, index) => (
