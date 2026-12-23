@@ -80,15 +80,32 @@ export function verifyCrmMfa(crmOrigin, challengeToken, code) {
   return crmAuthRequest(crmOrigin, '/auth/mfa/verify', { challengeToken, code });
 }
 
-/** Checks whether a previous attempt already established the CRM session. */
-export async function hasCrmSession(crmOrigin) {
-  if (!crmOrigin) return false;
+/** Checks whether a previous attempt already established the CRM session for this email. */
+export async function hasCrmSession(crmOrigin, expectedEmail) {
+  if (!crmOrigin || !expectedEmail) return false;
   try {
-    const res = await fetch(`${crmOrigin}/api/v1/auth/refresh`, {
+    const refreshed = await fetch(`${crmOrigin}/api/v1/auth/refresh`, {
       method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    });
+    if (!refreshed.ok) return false;
+    const session = await refreshed.json().catch(() => ({}));
+    if (!session?.accessToken) return false;
+
+    const me = await fetch(`${crmOrigin}/api/v1/auth/me`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${session.accessToken}`
+      },
       credentials: 'include'
     });
-    return res.ok;
+    if (!me.ok) return false;
+    const profile = await me.json().catch(() => ({}));
+    return (
+      typeof profile?.user?.email === 'string' &&
+      profile.user.email.toLowerCase() === expectedEmail.trim().toLowerCase()
+    );
   } catch {
     return false;
   }
