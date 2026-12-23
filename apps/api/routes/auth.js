@@ -349,8 +349,8 @@ router.get("/me", protect, (req, res) => {
 });
 
 // POST /api/auth/crm-handoff - Mint a one-time CRM login code for the current
-// verified user. Only the code hash is stored; the raw code travels solely in
-// the returned redirect URL.
+// verified user. Only the code hash is stored; the raw code is returned to the
+// same-origin login page in JSON (never persisted or placed in a URL).
 router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
   try {
     const crmBase = (process.env.CRM_URL || "").trim().replace(/\/+$/, "");
@@ -372,6 +372,9 @@ router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
     const code = crypto.randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + CrmHandoff.CRM_HANDOFF_TTL_MS);
 
+    // Keep one active handoff per account so retries do not accumulate stale
+    // unused records. Used records remain until their TTL expiry.
+    await CrmHandoff.deleteMany({ userId: req.user._id, usedAt: null });
     await CrmHandoff.create({
       codeHash: hashToken(code),
       userId: req.user._id,
@@ -380,7 +383,9 @@ router.post("/crm-handoff", protect, handoffLimiter, async (req, res, next) => {
 
     res.set("Cache-Control", "no-store");
     return res.json({
-      url: `${crmBase}/login/website?code=${encodeURIComponent(code)}`,
+      code,
+      crmOrigin: crmBase,
+      expiresAt: expiresAt.toISOString(),
     });
   } catch (err) {
     return next(err);
