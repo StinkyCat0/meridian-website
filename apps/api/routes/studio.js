@@ -586,11 +586,9 @@ router.post("/chat/rooms/:id/messages", async (req, res) => {
   const body = req.body || {};
   const content = typeof body.content === "string" ? body.content.trim() : "";
   if (content.length < 1 || content.length > MAX_MESSAGE_LENGTH) {
-    return res
-      .status(400)
-      .json({
-        message: `Message must be between 1 and ${MAX_MESSAGE_LENGTH} characters`,
-      });
+    return res.status(400).json({
+      message: `Message must be between 1 and ${MAX_MESSAGE_LENGTH} characters`,
+    });
   }
 
   const authorEmail =
@@ -809,9 +807,9 @@ router.post("/mfa-email", async (req, res) => {
     expiresInMinutes < MIN_MFA_EXPIRY_MINUTES ||
     expiresInMinutes > MAX_MFA_EXPIRY_MINUTES
   ) {
-    return res
-      .status(400)
-      .json({ message: "expiresInMinutes must be an integer between 1 and 60" });
+    return res.status(400).json({
+      message: "expiresInMinutes must be an integer between 1 and 60",
+    });
   }
 
   if (!emailService.isConfigured()) {

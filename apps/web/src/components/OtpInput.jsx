@@ -61,10 +61,11 @@ export default function OtpInput({
       return;
     }
 
-    const joined = (value.slice(0, index) + numeric + value.slice(index + 1)).slice(
-      0,
-      LENGTH,
-    );
+    const joined = (
+      value.slice(0, index) +
+      numeric +
+      value.slice(index + 1)
+    ).slice(0, LENGTH);
     setValue(joined);
     if (index + 1 < LENGTH && joined.length > index) focusAt(index + 1);
   }
@@ -98,7 +99,8 @@ export default function OtpInput({
 
   function handlePaste(index, event) {
     event.preventDefault();
-    const pasted = event.clipboardData?.getData("text")?.replace(/\D/g, "") ?? "";
+    const pasted =
+      event.clipboardData?.getData("text")?.replace(/\D/g, "") ?? "";
     if (!pasted) return;
     const joined = (value.slice(0, index) + pasted).slice(0, LENGTH);
     setValue(joined);
@@ -106,11 +108,7 @@ export default function OtpInput({
   }
 
   return (
-    <div
-      role="group"
-      aria-label={ariaLabel}
-      className="grid grid-cols-6 gap-2"
-    >
+    <div role="group" aria-label={ariaLabel} className="grid grid-cols-6 gap-2">
       {digits.map((digit, index) => (
         <input
           key={index}

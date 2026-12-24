@@ -17,7 +17,9 @@ const CrmHandoff = require("../models/CrmHandoff");
 const { hashToken } = require("../utils/tokens");
 
 const UPLOADS_DIR = path.join(__dirname, "..", "uploads");
-const STUDIO_HEADER = { "x-meridian-studio-token": process.env.STUDIO_API_TOKEN };
+const STUDIO_HEADER = {
+  "x-meridian-studio-token": process.env.STUDIO_API_TOKEN,
+};
 
 let app;
 
@@ -47,7 +49,9 @@ test("smoke: password login, session identity, CRM handoff and studio inspection
   assert.equal(login.status, 200);
   assert.ok(login.body.token);
 
-  const me = await request(app).get("/api/auth/me").set(authHeader(login.body.token));
+  const me = await request(app)
+    .get("/api/auth/me")
+    .set(authHeader(login.body.token));
   assert.equal(me.status, 200);
   assert.equal(me.body.email, "smoke-crm@example.com");
 
@@ -79,14 +83,20 @@ test("smoke: login rate limit returns 429 and Retry-After", async () => {
       const response = await request(app)
         .post("/api/auth/login")
         .set("X-Forwarded-For", "203.0.113.201")
-        .send({ email: "missing-rate@example.com", password: "WrongPassword123!" });
+        .send({
+          email: "missing-rate@example.com",
+          password: "WrongPassword123!",
+        });
       assert.equal(response.status, 401);
     }
 
     const limited = await request(app)
       .post("/api/auth/login")
       .set("X-Forwarded-For", "203.0.113.201")
-      .send({ email: "missing-rate@example.com", password: "WrongPassword123!" });
+      .send({
+        email: "missing-rate@example.com",
+        password: "WrongPassword123!",
+      });
     assert.equal(limited.status, 429);
     assert.ok(limited.headers["retry-after"]);
   } finally {

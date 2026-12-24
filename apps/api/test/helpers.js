@@ -1,10 +1,10 @@
-require('./env');
+require("./env");
 
-const mongoose = require('mongoose');
-const request = require('supertest');
-const { createServer } = require('../server');
-const User = require('../models/User');
-const { signAuthToken } = require('../utils/tokens');
+const mongoose = require("mongoose");
+const request = require("supertest");
+const { createServer } = require("../server");
+const User = require("../models/User");
+const { signAuthToken } = require("../utils/tokens");
 
 const TEST_URI = process.env.MONGO_URI;
 
@@ -30,12 +30,12 @@ function createApp() {
 }
 
 async function createTestUser(overrides = {}) {
-  const password = overrides.password || 'TestPassword123!';
+  const password = overrides.password || "TestPassword123!";
   const user = await User.create({
-    name: overrides.name || 'Test User',
+    name: overrides.name || "Test User",
     email: overrides.email || `user-${crypto.randomUUID()}@example.com`,
     password,
-    role: overrides.role || 'user',
+    role: overrides.role || "user",
     isVerified: overrides.isVerified ?? true,
     ...overrides,
   });

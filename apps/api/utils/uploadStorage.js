@@ -1,11 +1,11 @@
 // apps/api/utils/uploadStorage.js - Chat upload ownership, quota, and cleanup.
-const fs = require('fs');
-const path = require('path');
-const mongoose = require('mongoose');
+const fs = require("fs");
+const path = require("path");
+const mongoose = require("mongoose");
 
-const ChatMessage = require('../models/ChatMessage');
+const ChatMessage = require("../models/ChatMessage");
 
-const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
+const UPLOAD_DIR = path.join(__dirname, "..", "uploads");
 const SAFE_UPLOAD_FILENAME = /^[A-Za-z0-9._-]+$/;
 
 const DEFAULT_UPLOAD_QUOTA_BYTES = 50 * 1024 * 1024;
@@ -16,7 +16,7 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 function integerFromEnv(name, fallback, { allowZero = false } = {}) {
   const raw = process.env[name];
-  if (raw === undefined || raw === '') return fallback;
+  if (raw === undefined || raw === "") return fallback;
 
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0) return fallback;
@@ -25,20 +25,24 @@ function integerFromEnv(name, fallback, { allowZero = false } = {}) {
 }
 
 function uploadQuotaBytes() {
-  return integerFromEnv('CHAT_UPLOAD_QUOTA_BYTES', DEFAULT_UPLOAD_QUOTA_BYTES, {
+  return integerFromEnv("CHAT_UPLOAD_QUOTA_BYTES", DEFAULT_UPLOAD_QUOTA_BYTES, {
     allowZero: true,
   });
 }
 
 function uploadRetentionMs() {
-  return integerFromEnv('CHAT_UPLOAD_RETENTION_MS', DEFAULT_UPLOAD_RETENTION_MS, {
-    allowZero: true,
-  });
+  return integerFromEnv(
+    "CHAT_UPLOAD_RETENTION_MS",
+    DEFAULT_UPLOAD_RETENTION_MS,
+    {
+      allowZero: true,
+    },
+  );
 }
 
 function uploadCleanupIntervalMs() {
   return integerFromEnv(
-    'CHAT_UPLOAD_CLEANUP_INTERVAL_MS',
+    "CHAT_UPLOAD_CLEANUP_INTERVAL_MS",
     DEFAULT_UPLOAD_CLEANUP_INTERVAL_MS,
   );
 }
@@ -48,7 +52,7 @@ const uploadSchema = new mongoose.Schema(
     filename: { type: String, required: true, unique: true },
     ownerId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       required: true,
       index: true,
     },
@@ -56,7 +60,7 @@ const uploadSchema = new mongoose.Schema(
     mimetype: String,
     messageId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'ChatMessage',
+      ref: "ChatMessage",
       default: null,
       index: true,
     },
@@ -69,7 +73,7 @@ const quotaSchema = new mongoose.Schema(
   {
     userId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+      ref: "User",
       required: true,
       unique: true,
     },
@@ -79,15 +83,15 @@ const quotaSchema = new mongoose.Schema(
 );
 
 const ChatUpload =
-  mongoose.models.ChatUpload || mongoose.model('ChatUpload', uploadSchema);
+  mongoose.models.ChatUpload || mongoose.model("ChatUpload", uploadSchema);
 const ChatUploadQuota =
   mongoose.models.ChatUploadQuota ||
-  mongoose.model('ChatUploadQuota', quotaSchema);
+  mongoose.model("ChatUploadQuota", quotaSchema);
 
 function uploadFilenameFromUrl(value) {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== "string") return null;
 
-  const marker = '/uploads/';
+  const marker = "/uploads/";
   const index = value.lastIndexOf(marker);
   if (index === -1) return null;
 
@@ -99,8 +103,8 @@ function uploadFilenameFromUrl(value) {
 function attachmentFilenames(attachments) {
   const filenames = new Set();
   for (const attachment of attachments || []) {
-    if (!attachment || typeof attachment !== 'object') continue;
-    for (const key of ['url', 'previewUrl']) {
+    if (!attachment || typeof attachment !== "object") continue;
+    for (const key of ["url", "previewUrl"]) {
       const filename = uploadFilenameFromUrl(attachment[key]);
       if (filename) filenames.add(filename);
     }
@@ -109,8 +113,10 @@ function attachmentFilenames(attachments) {
 }
 
 async function referencedFilenames() {
-  const messages = await ChatMessage.find({ 'attachments.0': { $exists: true } })
-    .select('attachments.url attachments.previewUrl')
+  const messages = await ChatMessage.find({
+    "attachments.0": { $exists: true },
+  })
+    .select("attachments.url attachments.previewUrl")
     .lean();
 
   const filenames = new Set();
@@ -129,7 +135,7 @@ async function ensureQuotaRecord(userId) {
   const ownerId = new mongoose.Types.ObjectId(String(userId));
   const rows = await ChatUpload.aggregate([
     { $match: { ownerId } },
-    { $group: { _id: null, usedBytes: { $sum: '$size' } } },
+    { $group: { _id: null, usedBytes: { $sum: "$size" } } },
   ]);
   const usedBytes = rows[0]?.usedBytes || 0;
 
@@ -169,8 +175,10 @@ async function releaseUpload(userId, size) {
         $set: {
           usedBytes: {
             $cond: [
-              { $gt: [{ $subtract: [{ $ifNull: ['$usedBytes', 0] }, size] }, 0] },
-              { $subtract: [{ $ifNull: ['$usedBytes', 0] }, size] },
+              {
+                $gt: [{ $subtract: [{ $ifNull: ["$usedBytes", 0] }, size] }, 0],
+              },
+              { $subtract: [{ $ifNull: ["$usedBytes", 0] }, size] },
               0,
             ],
           },
@@ -234,7 +242,7 @@ async function removeStoredFile(filename) {
     await fs.promises.unlink(path.join(UPLOAD_DIR, filename));
     return true;
   } catch (error) {
-    if (error.code === 'ENOENT') return true;
+    if (error.code === "ENOENT") return true;
     return false;
   }
 }
@@ -275,13 +283,13 @@ async function cleanupUnreferencedUploads({ now = new Date() } = {}) {
   try {
     entries = await fs.promises.readdir(UPLOAD_DIR, { withFileTypes: true });
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== "ENOENT") throw error;
   }
 
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const filename = entry.name;
-    if (filename.startsWith('.')) continue;
+    if (filename.startsWith(".")) continue;
     if (known.has(filename) || referenced.has(filename)) continue;
     if (!SAFE_UPLOAD_FILENAME.test(filename)) continue;
 
@@ -304,7 +312,7 @@ function startUploadCleanup({ runImmediately = false } = {}) {
     try {
       await cleanupUnreferencedUploads();
     } catch (error) {
-      console.error('Upload cleanup failed:', error.message);
+      console.error("Upload cleanup failed:", error.message);
     } finally {
       running = false;
     }
@@ -312,7 +320,7 @@ function startUploadCleanup({ runImmediately = false } = {}) {
 
   if (runImmediately) run();
   const timer = setInterval(run, uploadCleanupIntervalMs());
-  if (typeof timer.unref === 'function') timer.unref();
+  if (typeof timer.unref === "function") timer.unref();
 
   return () => clearInterval(timer);
 }

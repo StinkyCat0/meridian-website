@@ -104,7 +104,11 @@ export default function Dashboard() {
     }
 
     try {
-      return { user: JSON.parse(storedUser), loading: false, shouldRedirect: false };
+      return {
+        user: JSON.parse(storedUser),
+        loading: false,
+        shouldRedirect: false,
+      };
     } catch (err) {
       console.error("Failed to parse user:", err);
       return { user: null, loading: false, shouldRedirect: true };
@@ -206,7 +210,6 @@ export default function Dashboard() {
             </button>
           </div>
         </div>
-
       </header>
 
       {/* Main Content */}

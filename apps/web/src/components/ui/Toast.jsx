@@ -1,9 +1,9 @@
 // src/components/ui/Toast.jsx
-import React, { useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle, XCircle, AlertCircle, X } from 'lucide-react';
+import React, { useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { CheckCircle, XCircle, AlertCircle, X } from "lucide-react";
 
-export default function Toast({ message, type = 'success', onClose }) {
+export default function Toast({ message, type = "success", onClose }) {
   // Auto-close after 4 seconds
   useEffect(() => {
     const timer = setTimeout(onClose, 4000);
@@ -17,9 +17,9 @@ export default function Toast({ message, type = 'success', onClose }) {
   };
 
   const borders = {
-    success: 'border-emerald-500/30',
-    error: 'border-red-500/30',
-    warning: 'border-amber-500/30',
+    success: "border-emerald-500/30",
+    error: "border-red-500/30",
+    warning: "border-amber-500/30",
   };
 
   return (
@@ -31,7 +31,10 @@ export default function Toast({ message, type = 'success', onClose }) {
     >
       {icons[type]}
       <p className="text-sm font-medium text-slate-200 flex-1">{message}</p>
-      <button onClick={onClose} className="text-slate-500 hover:text-white transition-colors">
+      <button
+        onClick={onClose}
+        className="text-slate-500 hover:text-white transition-colors"
+      >
         <X size={16} />
       </button>
     </motion.div>

@@ -1,9 +1,9 @@
-const test = require('node:test');
-const { before, beforeEach, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const mongoose = require('mongoose');
+const test = require("node:test");
+const { before, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const mongoose = require("mongoose");
 
 const {
   setupTestDb,
@@ -14,11 +14,11 @@ const {
   authHeader,
   request,
   User,
-} = require('./helpers');
-const ChatMessage = require('../models/ChatMessage');
-const { cleanupUnreferencedUploads } = require('../utils/uploadStorage');
+} = require("./helpers");
+const ChatMessage = require("../models/ChatMessage");
+const { cleanupUnreferencedUploads } = require("../utils/uploadStorage");
 
-const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
+const UPLOADS_DIR = path.join(__dirname, "..", "uploads");
 
 let app;
 
@@ -37,9 +37,9 @@ after(async () => {
 
 async function createRoom(adminToken, overrides = {}) {
   const res = await request(app)
-    .post('/api/chat/rooms')
+    .post("/api/chat/rooms")
     .set(authHeader(adminToken))
-    .send({ name: 'General', description: 'Main room', ...overrides });
+    .send({ name: "General", description: "Main room", ...overrides });
   assert.equal(res.status, 201);
   return res.body;
 }
@@ -53,38 +53,42 @@ async function postMessage(token, roomId, body) {
 
 async function uploadImage(token, bytes) {
   return request(app)
-    .post('/api/chat/upload')
+    .post("/api/chat/upload")
     .set(authHeader(token))
-    .attach('file', bytes, {
-      filename: 'photo.png',
-      contentType: 'image/png',
+    .attach("file", bytes, {
+      filename: "photo.png",
+      contentType: "image/png",
     });
 }
 
-test('room creation requires admin', async () => {
-  const user = await createTestUser({ name: 'Member' });
+test("room creation requires admin", async () => {
+  const user = await createTestUser({ name: "Member" });
 
   const denied = await request(app)
-    .post('/api/chat/rooms')
+    .post("/api/chat/rooms")
     .set(authHeader(user.token))
-    .send({ name: 'Secret' });
+    .send({ name: "Secret" });
   assert.equal(denied.status, 403);
 
-  const anonymous = await request(app).post('/api/chat/rooms').send({ name: 'Secret' });
+  const anonymous = await request(app)
+    .post("/api/chat/rooms")
+    .send({ name: "Secret" });
   assert.equal(anonymous.status, 401);
 });
 
-test('admin can create and list active rooms; archived rooms are hidden', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
+test("admin can create and list active rooms; archived rooms are hidden", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
 
-  const room = await createRoom(admin.token, { name: 'Announcements' });
+  const room = await createRoom(admin.token, { name: "Announcements" });
   assert.ok(room.id);
-  assert.equal(room.name, 'Announcements');
+  assert.equal(room.name, "Announcements");
   assert.equal(room.__v, undefined);
 
-  const second = await createRoom(admin.token, { name: 'Support' });
+  const second = await createRoom(admin.token, { name: "Support" });
 
-  const list = await request(app).get('/api/chat/rooms').set(authHeader(admin.token));
+  const list = await request(app)
+    .get("/api/chat/rooms")
+    .set(authHeader(admin.token));
   assert.equal(list.status, 200);
   assert.deepEqual(
     list.body.map((entry) => entry.id),
@@ -98,7 +102,7 @@ test('admin can create and list active rooms; archived rooms are hidden', async 
   assert.ok(archived.body.message);
 
   const afterArchive = await request(app)
-    .get('/api/chat/rooms')
+    .get("/api/chat/rooms")
     .set(authHeader(admin.token));
   assert.deepEqual(
     afterArchive.body.map((entry) => entry.id),
@@ -106,20 +110,20 @@ test('admin can create and list active rooms; archived rooms are hidden', async 
   );
 });
 
-test('members can post messages but cannot spoof username or role', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Real Member' });
+test("members can post messages but cannot spoof username or role", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Real Member" });
   const room = await createRoom(admin.token);
 
   const created = await postMessage(user.token, room.id, {
-    content: 'Hello room',
-    username: 'spoofed',
-    role: 'admin',
+    content: "Hello room",
+    username: "spoofed",
+    role: "admin",
   });
 
   assert.equal(created.status, 201);
   assert.ok(created.body._id);
-  assert.equal(created.body.username, 'Real Member');
+  assert.equal(created.body.username, "Real Member");
   assert.equal(String(created.body.userId), String(user.user._id));
   assert.equal(created.body.roomId, room.id);
 
@@ -130,22 +134,22 @@ test('members can post messages but cannot spoof username or role', async () => 
   assert.ok(Array.isArray(list.body));
   assert.equal(list.body.length, 1);
   assert.equal(list.body[0]._id, created.body._id);
-  assert.equal(list.body[0].username, 'Real Member');
+  assert.equal(list.body[0].username, "Real Member");
   assert.deepEqual(list.body[0].replies, []);
 });
 
-test('replies are nested under their parent instead of top level', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("replies are nested under their parent instead of top level", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
 
-  const parent = await postMessage(user.token, room.id, { content: 'Parent' });
+  const parent = await postMessage(user.token, room.id, { content: "Parent" });
   assert.equal(parent.status, 201);
 
   const reply = await request(app)
     .post(`/api/chat/messages/${parent.body._id}/reply`)
     .set(authHeader(user.token))
-    .send({ content: 'Reply' });
+    .send({ content: "Reply" });
   assert.equal(reply.status, 201);
   assert.equal(reply.body.parentId, parent.body._id);
   assert.equal(reply.body.roomId, room.id);
@@ -161,40 +165,41 @@ test('replies are nested under their parent instead of top level', async () => {
   assert.equal(list.body[0].replies[0]._id, reply.body._id);
 });
 
-test('a reaction toggles for the current user', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("a reaction toggles for the current user", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
-  const message = await postMessage(user.token, room.id, { content: 'React to me' });
+  const message = await postMessage(user.token, room.id, {
+    content: "React to me",
+  });
 
   const first = await request(app)
     .post(`/api/chat/messages/${message.body._id}/react`)
     .set(authHeader(user.token))
-    .send({ emoji: '👍' });
+    .send({ emoji: "👍" });
 
   assert.equal(first.status, 200);
   assert.equal(first.body.reactions.length, 1);
-  assert.equal(first.body.reactions[0].emoji, '👍');
-  assert.deepEqual(
-    first.body.reactions[0].userIds.map(String),
-    [String(user.user._id)],
-  );
+  assert.equal(first.body.reactions[0].emoji, "👍");
+  assert.deepEqual(first.body.reactions[0].userIds.map(String), [
+    String(user.user._id),
+  ]);
 
   const second = await request(app)
     .post(`/api/chat/messages/${message.body._id}/react`)
     .set(authHeader(user.token))
-    .send({ emoji: '👍' });
+    .send({ emoji: "👍" });
 
   assert.equal(second.status, 200);
   assert.deepEqual(second.body.reactions, []);
 });
 
-test('only the author or an admin can delete a message', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const author = await createTestUser({ name: 'Author' });
-  const other = await createTestUser({ name: 'Other' });
+test("only the author or an admin can delete a message", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const author = await createTestUser({ name: "Author" });
+  const other = await createTestUser({ name: "Other" });
   const room = await createRoom(admin.token);
-  const message = await postMessage(author.token, room.id, { content: 'Mine' });
+  const message = await postMessage(author.token, room.id, { content: "Mine" });
 
   const denied = await request(app)
     .delete(`/api/chat/messages/${message.body._id}`)
@@ -213,19 +218,21 @@ test('only the author or an admin can delete a message', async () => {
   assert.deepEqual(list.body, []);
 });
 
-test('read-only rooms reject regular members but allow admins', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("read-only rooms reject regular members but allow admins", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token, {
-    name: 'Announcements',
+    name: "Announcements",
     isReadOnly: true,
   });
 
-  const denied = await postMessage(user.token, room.id, { content: 'Nope' });
+  const denied = await postMessage(user.token, room.id, { content: "Nope" });
   assert.equal(denied.status, 403);
   assert.ok(denied.body.message);
 
-  const allowed = await postMessage(admin.token, room.id, { content: 'Notice' });
+  const allowed = await postMessage(admin.token, room.id, {
+    content: "Notice",
+  });
   assert.equal(allowed.status, 201);
 
   const read = await request(app)
@@ -236,7 +243,7 @@ test('read-only rooms reject regular members but allow admins', async () => {
   const edit = await request(app)
     .put(`/api/chat/messages/${allowed.body._id}`)
     .set(authHeader(user.token))
-    .send({ content: 'Changed' });
+    .send({ content: "Changed" });
   assert.equal(edit.status, 403);
 
   const remove = await request(app)
@@ -247,34 +254,34 @@ test('read-only rooms reject regular members but allow admins', async () => {
   const react = await request(app)
     .post(`/api/chat/messages/${allowed.body._id}/react`)
     .set(authHeader(user.token))
-    .send({ emoji: '👍' });
+    .send({ emoji: "👍" });
   assert.equal(react.status, 403);
 });
 
-test('upload rejects unsupported file types', async () => {
-  const user = await createTestUser({ name: 'Member' });
+test("upload rejects unsupported file types", async () => {
+  const user = await createTestUser({ name: "Member" });
 
   const res = await request(app)
-    .post('/api/chat/upload')
+    .post("/api/chat/upload")
     .set(authHeader(user.token))
-    .attach('file', Buffer.from('plain text'), {
-      filename: 'notes.txt',
-      contentType: 'text/plain',
+    .attach("file", Buffer.from("plain text"), {
+      filename: "notes.txt",
+      contentType: "text/plain",
     });
 
   assert.equal(res.status, 400);
   assert.ok(res.body.message);
 });
 
-test('upload derives the stored extension from the MIME type', async () => {
-  const user = await createTestUser({ name: 'Member' });
+test("upload derives the stored extension from the MIME type", async () => {
+  const user = await createTestUser({ name: "Member" });
 
   const res = await request(app)
-    .post('/api/chat/upload')
+    .post("/api/chat/upload")
     .set(authHeader(user.token))
-    .attach('file', Buffer.from('not actually a png'), {
-      filename: 'evil.html',
-      contentType: 'image/png',
+    .attach("file", Buffer.from("not actually a png"), {
+      filename: "evil.html",
+      contentType: "image/png",
     });
 
   assert.equal(res.status, 200);
@@ -283,14 +290,16 @@ test('upload derives the stored extension from the MIME type', async () => {
   assert.doesNotMatch(res.body.attachment.url, /\.html$/);
 
   const storedName = path.basename(res.body.attachment.url);
-  await fs.unlink(path.join(__dirname, '..', 'uploads', storedName)).catch(() => {});
+  await fs
+    .unlink(path.join(__dirname, "..", "uploads", storedName))
+    .catch(() => {});
 });
 
-test('upload enforces the per-account storage quota with 413', async () => {
+test("upload enforces the per-account storage quota with 413", async () => {
   const previousQuota = process.env.CHAT_UPLOAD_QUOTA_BYTES;
-  process.env.CHAT_UPLOAD_QUOTA_BYTES = '64';
-  const user = await createTestUser({ name: 'Member' });
-  const other = await createTestUser({ name: 'Other' });
+  process.env.CHAT_UPLOAD_QUOTA_BYTES = "64";
+  const user = await createTestUser({ name: "Member" });
+  const other = await createTestUser({ name: "Other" });
   const storedNames = [];
 
   try {
@@ -320,11 +329,11 @@ test('upload enforces the per-account storage quota with 413', async () => {
   }
 });
 
-test('cleanup removes unreferenced uploads but keeps referenced attachments', async () => {
+test("cleanup removes unreferenced uploads but keeps referenced attachments", async () => {
   const previousRetention = process.env.CHAT_UPLOAD_RETENTION_MS;
-  process.env.CHAT_UPLOAD_RETENTION_MS = '0';
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+  process.env.CHAT_UPLOAD_RETENTION_MS = "0";
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
   let unreferencedName;
   let referencedName;
@@ -339,7 +348,7 @@ test('cleanup removes unreferenced uploads but keeps referenced attachments', as
     referencedName = path.basename(attached.body.attachment.url);
 
     const message = await postMessage(user.token, room.id, {
-      content: 'With attachment',
+      content: "With attachment",
       attachments: [attached.body.attachment],
     });
     assert.equal(message.status, 201);
@@ -368,36 +377,36 @@ test('cleanup removes unreferenced uploads but keeps referenced attachments', as
   }
 });
 
-test('messages reject untrusted attachment URLs', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("messages reject untrusted attachment URLs", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
 
   const external = await postMessage(user.token, room.id, {
-    content: 'External',
-    attachments: [{ url: 'https://evil.example/x.png', type: 'image' }],
+    content: "External",
+    attachments: [{ url: "https://evil.example/x.png", type: "image" }],
   });
   assert.equal(external.status, 400);
 
   const scriptUrl = await postMessage(user.token, room.id, {
-    content: 'Script',
-    attachments: [{ url: 'javascript:alert(1)', type: 'file' }],
+    content: "Script",
+    attachments: [{ url: "javascript:alert(1)", type: "file" }],
   });
   assert.equal(scriptUrl.status, 400);
 
   const traversal = await postMessage(user.token, room.id, {
-    content: 'Traversal',
-    attachments: [{ url: '/uploads/../server.js', type: 'file' }],
+    content: "Traversal",
+    attachments: [{ url: "/uploads/../server.js", type: "file" }],
   });
   assert.equal(traversal.status, 400);
 
   const badPreview = await postMessage(user.token, room.id, {
-    content: 'Preview',
+    content: "Preview",
     attachments: [
       {
-        url: '/uploads/123-456.png',
-        previewUrl: 'https://evil.example/x.png',
-        type: 'image',
+        url: "/uploads/123-456.png",
+        previewUrl: "https://evil.example/x.png",
+        type: "image",
       },
     ],
   });
@@ -406,13 +415,13 @@ test('messages reject untrusted attachment URLs', async () => {
   assert.equal(await ChatMessage.countDocuments({ roomId: room.id }), 0);
 
   const valid = await postMessage(user.token, room.id, {
-    content: 'Valid',
+    content: "Valid",
     attachments: [
       {
-        url: '/uploads/123-456.png',
-        filename: 'photo.png',
-        previewUrl: '/uploads/123-456.png',
-        type: 'image',
+        url: "/uploads/123-456.png",
+        filename: "photo.png",
+        previewUrl: "/uploads/123-456.png",
+        type: "image",
         size: 1234,
       },
     ],
@@ -421,8 +430,8 @@ test('messages reject untrusted attachment URLs', async () => {
   assert.equal(valid.body.attachments.length, 1);
 });
 
-test('message listing 404s when the room does not exist', async () => {
-  const user = await createTestUser({ name: 'Member' });
+test("message listing 404s when the room does not exist", async () => {
+  const user = await createTestUser({ name: "Member" });
 
   const res = await request(app)
     .get(`/api/chat/${new mongoose.Types.ObjectId()}/messages`)
@@ -431,11 +440,13 @@ test('message listing 404s when the room does not exist', async () => {
   assert.equal(res.status, 404);
 });
 
-test('archived rooms block non-admin reads and mutations', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("archived rooms block non-admin reads and mutations", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
-  const message = await postMessage(user.token, room.id, { content: 'Before archive' });
+  const message = await postMessage(user.token, room.id, {
+    content: "Before archive",
+  });
   assert.equal(message.status, 201);
 
   const archived = await request(app)
@@ -456,7 +467,7 @@ test('archived rooms block non-admin reads and mutations', async () => {
   const edit = await request(app)
     .put(`/api/chat/messages/${message.body._id}`)
     .set(authHeader(user.token))
-    .send({ content: 'Edited' });
+    .send({ content: "Edited" });
   assert.equal(edit.status, 403);
 
   const remove = await request(app)
@@ -467,35 +478,38 @@ test('archived rooms block non-admin reads and mutations', async () => {
   const react = await request(app)
     .post(`/api/chat/messages/${message.body._id}/react`)
     .set(authHeader(user.token))
-    .send({ emoji: '👍' });
+    .send({ emoji: "👍" });
   assert.equal(react.status, 403);
 });
 
-test('replies to replies are rejected', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("replies to replies are rejected", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
 
-  const parent = await postMessage(user.token, room.id, { content: 'Parent' });
+  const parent = await postMessage(user.token, room.id, { content: "Parent" });
   const reply = await request(app)
     .post(`/api/chat/messages/${parent.body._id}/reply`)
     .set(authHeader(user.token))
-    .send({ content: 'Reply' });
+    .send({ content: "Reply" });
   assert.equal(reply.status, 201);
 
   const nested = await request(app)
     .post(`/api/chat/messages/${reply.body._id}/reply`)
     .set(authHeader(user.token))
-    .send({ content: 'Nested' });
+    .send({ content: "Nested" });
   assert.equal(nested.status, 400);
-  assert.equal(nested.body.message, 'Replies to replies are not supported');
+  assert.equal(nested.body.message, "Replies to replies are not supported");
 
   const nestedViaRoom = await postMessage(user.token, room.id, {
-    content: 'Nested again',
+    content: "Nested again",
     parentId: reply.body._id,
   });
   assert.equal(nestedViaRoom.status, 400);
-  assert.equal(nestedViaRoom.body.message, 'Replies to replies are not supported');
+  assert.equal(
+    nestedViaRoom.body.message,
+    "Replies to replies are not supported",
+  );
 
   const list = await request(app)
     .get(`/api/chat/${room.id}/messages`)
@@ -504,16 +518,16 @@ test('replies to replies are rejected', async () => {
   assert.equal(list.body[0].replies.length, 1);
 });
 
-test('legacy messages with an explicit null parentId remain top-level', async () => {
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
-  const user = await createTestUser({ name: 'Member' });
+test("legacy messages with an explicit null parentId remain top-level", async () => {
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
+  const user = await createTestUser({ name: "Member" });
   const room = await createRoom(admin.token);
 
   await ChatMessage.create({
     roomId: room.id,
     userId: user.user._id,
     username: user.user.name,
-    content: 'Legacy message',
+    content: "Legacy message",
     parentId: null,
   });
 
@@ -522,26 +536,30 @@ test('legacy messages with an explicit null parentId remain top-level', async ()
     .set(authHeader(user.token));
   assert.equal(list.status, 200);
   assert.equal(list.body.length, 1);
-  assert.equal(list.body[0].content, 'Legacy message');
+  assert.equal(list.body[0].content, "Legacy message");
 });
 
-test('users without chat access are blocked, admins are not', async () => {
-  const user = await createTestUser({ name: 'No Chat' });
+test("users without chat access are blocked, admins are not", async () => {
+  const user = await createTestUser({ name: "No Chat" });
   await User.updateOne(
     { _id: user.user._id },
-    { $set: { 'access.canAccessChat': false } },
+    { $set: { "access.canAccessChat": false } },
   );
 
-  const denied = await request(app).get('/api/chat/rooms').set(authHeader(user.token));
+  const denied = await request(app)
+    .get("/api/chat/rooms")
+    .set(authHeader(user.token));
   assert.equal(denied.status, 403);
-  assert.equal(denied.body.message, 'Chat access is disabled');
+  assert.equal(denied.body.message, "Chat access is disabled");
 
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
   await User.updateOne(
     { _id: admin.user._id },
-    { $set: { 'access.canAccessChat': false } },
+    { $set: { "access.canAccessChat": false } },
   );
 
-  const allowed = await request(app).get('/api/chat/rooms').set(authHeader(admin.token));
+  const allowed = await request(app)
+    .get("/api/chat/rooms")
+    .set(authHeader(admin.token));
   assert.equal(allowed.status, 200);
 });

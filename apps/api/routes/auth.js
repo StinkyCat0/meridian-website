@@ -117,11 +117,9 @@ router.post("/register", registerLimiter, async (req, res, next) => {
       return res.status(400).json({ message: "A valid email is required" });
     }
     if (!isValidPassword(password)) {
-      return res
-        .status(400)
-        .json({
-          message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
-        });
+      return res.status(400).json({
+        message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
+      });
     }
 
     const existing = await User.findOne({ email });
@@ -231,12 +229,10 @@ router.post("/login", loginLimiter, async (req, res, next) => {
     }
 
     if (user.isLocked) {
-      return res
-        .status(429)
-        .json({
-          message:
-            "Account locked due to too many failed attempts. Try again later.",
-        });
+      return res.status(429).json({
+        message:
+          "Account locked due to too many failed attempts. Try again later.",
+      });
     }
 
     const isMatch = await user.matchPassword(password);
@@ -324,11 +320,9 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res, next) => {
         .json({ message: "Token, email, and new password are required" });
     }
     if (!isValidPassword(newPassword)) {
-      return res
-        .status(400)
-        .json({
-          message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
-        });
+      return res.status(400).json({
+        message: `Password must be between ${MIN_PASSWORD_LENGTH} and ${MAX_PASSWORD_LENGTH} characters`,
+      });
     }
 
     const user = await User.findOne({

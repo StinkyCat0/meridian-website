@@ -1,14 +1,14 @@
 // apps/api/utils/tokens.js - JWT signing/verification and token hashing.
-const crypto = require('crypto');
-const jwt = require('jsonwebtoken');
+const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 
-const ISSUER = 'meridian-website';
-const AUDIENCE = 'meridian-crm';
-const DEFAULT_EXPIRES_IN = '7d';
+const ISSUER = "meridian-website";
+const AUDIENCE = "meridian-crm";
+const DEFAULT_EXPIRES_IN = "7d";
 
 function jwtSecret() {
   const secret = process.env.JWT_SECRET;
-  if (!secret) throw new Error('JWT_SECRET is not configured');
+  if (!secret) throw new Error("JWT_SECRET is not configured");
   return secret;
 }
 
@@ -17,7 +17,7 @@ function jwtSecret() {
  */
 function signAuthToken(user) {
   if (!user || !user._id) {
-    throw new Error('A user document is required to sign an auth token');
+    throw new Error("A user document is required to sign an auth token");
   }
 
   const payload = {
@@ -32,7 +32,7 @@ function signAuthToken(user) {
   };
 
   return jwt.sign(payload, jwtSecret(), {
-    algorithm: 'HS256',
+    algorithm: "HS256",
     expiresIn: process.env.JWT_EXPIRES_IN || DEFAULT_EXPIRES_IN,
     issuer: ISSUER,
     audience: AUDIENCE,
@@ -44,7 +44,7 @@ function signAuthToken(user) {
  */
 function verifyAuthToken(token) {
   return jwt.verify(token, jwtSecret(), {
-    algorithms: ['HS256'],
+    algorithms: ["HS256"],
     issuer: ISSUER,
     audience: AUDIENCE,
   });
@@ -54,7 +54,11 @@ function verifyAuthToken(token) {
  * Deterministic lowercase sha256 hex digest used to store opaque tokens.
  */
 function hashToken(value) {
-  return crypto.createHash('sha256').update(String(value)).digest('hex').toLowerCase();
+  return crypto
+    .createHash("sha256")
+    .update(String(value))
+    .digest("hex")
+    .toLowerCase();
 }
 
 module.exports = { signAuthToken, verifyAuthToken, hashToken };
