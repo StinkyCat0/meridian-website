@@ -16,9 +16,10 @@
     "build": "npm run build -w @meridian/website-web",
     "start": "npm run start -w @meridian/website-api",
     "test": "npm run test -w @meridian/website-api",
+    "test:deploy": "bash scripts/test-api-release.sh",
     "seed:demo": "npm run seed:demo -w @meridian/website-api",
     "lint": "npm run lint -w @meridian/website-web",
-    "verify": "npm run lint && npm test && npm run build",
+    "verify": "npm run lint && npm test && npm run build && npm run test:deploy",
     "deploy": "bash scripts/deploy.sh"
   },
   "devDependencies": {

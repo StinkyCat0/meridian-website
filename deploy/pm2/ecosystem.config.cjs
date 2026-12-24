@@ -18,6 +18,12 @@ const path = require('path');
 
 const APP_DIR = process.env.API_APP_DIR || '/home/ssourin/meridian-project/apps/api';
 const LOG_DIR = process.env.LOG_DIR || path.join(APP_DIR, 'logs');
+const ENV_FILE =
+  process.env.DOTENV_CONFIG_PATH ||
+  path.join(
+    process.env.WEBSITE_REPO_DIR || '/home/ssourin/meridian-project',
+    'apps/api/.env',
+  );
 
 // PM2 writes log files but does not create their parent directory.
 fs.mkdirSync(LOG_DIR, { recursive: true });
@@ -56,6 +62,7 @@ module.exports = {
         NODE_ENV: 'production',
         HOST: '127.0.0.1',
         PORT: '2000',
+        DOTENV_CONFIG_PATH: ENV_FILE,
       },
 
       env_production: {
@@ -63,6 +70,7 @@ module.exports = {
         // Loopback only: nginx on the same host is the sole public entrypoint.
         HOST: '127.0.0.1',
         PORT: '2000',
+        DOTENV_CONFIG_PATH: ENV_FILE,
         // nginx is exactly one trusted reverse proxy; without this Express
         // sees the proxy socket address and every client shares a rate-limit
         // bucket.

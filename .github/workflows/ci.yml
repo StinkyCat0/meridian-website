@@ -41,6 +41,9 @@ jobs:
       - name: Build
         run: npm run build -w @meridian/website-web
 
+      - name: Test API release artifact rollback
+        run: npm run test:deploy
+
       - name: Upload web build
         uses: actions/upload-artifact@v7
         with:
