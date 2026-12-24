@@ -304,9 +304,15 @@ export default function Login() {
   return (
     <AuthShell
       eyebrow={
-        isMfa ? "Email verification" : forgotMode ? "Account recovery" : "Welcome back"
+        isMfa
+          ? "Email verification"
+          : forgotMode
+            ? "Account recovery"
+            : "Welcome back"
       }
-      title={isMfa ? "Verify your email" : forgotMode ? "Reset password" : "Sign in"}
+      title={
+        isMfa ? "Verify your email" : forgotMode ? "Reset password" : "Sign in"
+      }
       description={
         isMfa
           ? `Enter the 6-digit code sent to ${mfaEmail} to open Meridian CRM.`
@@ -334,8 +340,8 @@ export default function Login() {
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-indigo-300" />
               <p className="text-xs leading-relaxed text-stone-300">
                 A one-time code was sent to{" "}
-                <span className="font-semibold text-white">{mfaEmail}</span>.
-                It expires in 10 minutes; check spam if it does not arrive.
+                <span className="font-semibold text-white">{mfaEmail}</span>. It
+                expires in 10 minutes; check spam if it does not arrive.
               </p>
             </div>
           </div>
@@ -469,9 +475,7 @@ export default function Login() {
                 <button
                   type="button"
                   disabled={handoffBusy}
-                  onClick={() =>
-                    void startCrmHandoff(loginEmail || form.email)
-                  }
+                  onClick={() => void startCrmHandoff(loginEmail || form.email)}
                   className="flex-1 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 font-black uppercase tracking-widest text-red-200 transition-colors hover:bg-red-400/20 disabled:cursor-wait disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60"
                 >
                   {handoffBusy ? "Retrying…" : "Retry CRM handoff"}

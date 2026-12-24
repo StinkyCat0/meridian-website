@@ -16,9 +16,9 @@ function rateLimit({
 } = {}) {
   const hits = new Map();
   const identify =
-    typeof keyGenerator === 'function'
+    typeof keyGenerator === "function"
       ? keyGenerator
-      : (req) => req.ip || req.socket?.remoteAddress || 'unknown';
+      : (req) => req.ip || req.socket?.remoteAddress || "unknown";
 
   function sweep(now) {
     for (const [key, entry] of hits) {
@@ -27,7 +27,7 @@ function rateLimit({
   }
 
   return function rateLimitMiddleware(req, res, next) {
-    if (process.env.RATE_LIMIT_DISABLED === 'true') return next();
+    if (process.env.RATE_LIMIT_DISABLED === "true") return next();
 
     const now = Date.now();
     const key = String(identify(req));
@@ -51,8 +51,10 @@ function rateLimit({
 
     if (entry.count > max) {
       const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-      res.set('Retry-After', String(retryAfter));
-      return res.status(429).json({ message: 'Too many requests. Try again later.' });
+      res.set("Retry-After", String(retryAfter));
+      return res
+        .status(429)
+        .json({ message: "Too many requests. Try again later." });
     }
 
     return next();

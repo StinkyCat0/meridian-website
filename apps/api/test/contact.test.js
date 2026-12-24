@@ -1,7 +1,7 @@
-const test = require('node:test');
-const { before, beforeEach, after } = require('node:test');
-const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const test = require("node:test");
+const { before, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const mongoose = require("mongoose");
 
 const {
   setupTestDb,
@@ -11,8 +11,8 @@ const {
   createTestUser,
   authHeader,
   request,
-} = require('./helpers');
-const Message = require('../models/Message');
+} = require("./helpers");
+const Message = require("../models/Message");
 
 let app;
 let previousEmailEnabled;
@@ -27,7 +27,7 @@ before(async () => {
   previousCrmUrl = process.env.CRM_INTAKE_URL;
   previousCrmSecret = process.env.CRM_INTAKE_SECRET;
 
-  process.env.EMAIL_ENABLED = 'false';
+  process.env.EMAIL_ENABLED = "false";
   delete process.env.CRM_INTAKE_URL;
   delete process.env.CRM_INTAKE_SECRET;
 });
@@ -49,12 +49,12 @@ after(async () => {
   await teardownTestDb();
 });
 
-test('a valid contact submission is stored and returns 201 when email and CRM are disabled', async () => {
-  const res = await request(app).post('/api/contact').send({
-    name: 'Ada Lovelace',
-    email: 'ada@example.com',
-    subject: 'Hello',
-    message: 'I would like to work with you.',
+test("a valid contact submission is stored and returns 201 when email and CRM are disabled", async () => {
+  const res = await request(app).post("/api/contact").send({
+    name: "Ada Lovelace",
+    email: "ada@example.com",
+    subject: "Hello",
+    message: "I would like to work with you.",
   });
 
   assert.equal(res.status, 201);
@@ -63,17 +63,17 @@ test('a valid contact submission is stored and returns 201 when email and CRM ar
 
   const stored = await Message.findById(res.body.id);
   assert.ok(stored);
-  assert.equal(stored.name, 'Ada Lovelace');
-  assert.equal(stored.email, 'ada@example.com');
-  assert.equal(stored.message, 'I would like to work with you.');
-  assert.equal(stored.status, 'new');
+  assert.equal(stored.name, "Ada Lovelace");
+  assert.equal(stored.email, "ada@example.com");
+  assert.equal(stored.message, "I would like to work with you.");
+  assert.equal(stored.status, "new");
 });
 
-test('an invalid email is rejected without storing anything', async () => {
-  const res = await request(app).post('/api/contact').send({
-    name: 'Bad Email',
-    email: 'not-an-email',
-    message: 'Hello',
+test("an invalid email is rejected without storing anything", async () => {
+  const res = await request(app).post("/api/contact").send({
+    name: "Bad Email",
+    email: "not-an-email",
+    message: "Hello",
   });
 
   assert.equal(res.status, 400);
@@ -81,58 +81,62 @@ test('an invalid email is rejected without storing anything', async () => {
   assert.equal(await Message.countDocuments(), 0);
 });
 
-test('the contact inbox is admin-only', async () => {
-  await request(app).post('/api/contact').send({
-    name: 'Ada',
-    email: 'ada@example.com',
-    message: 'Hello',
+test("the contact inbox is admin-only", async () => {
+  await request(app).post("/api/contact").send({
+    name: "Ada",
+    email: "ada@example.com",
+    message: "Hello",
   });
 
-  const user = await createTestUser({ name: 'Member' });
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
+  const user = await createTestUser({ name: "Member" });
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
 
-  const anonymous = await request(app).get('/api/messages');
+  const anonymous = await request(app).get("/api/messages");
   assert.equal(anonymous.status, 401);
 
-  const denied = await request(app).get('/api/messages').set(authHeader(user.token));
+  const denied = await request(app)
+    .get("/api/messages")
+    .set(authHeader(user.token));
   assert.equal(denied.status, 403);
 
-  const allowed = await request(app).get('/api/messages').set(authHeader(admin.token));
+  const allowed = await request(app)
+    .get("/api/messages")
+    .set(authHeader(admin.token));
   assert.equal(allowed.status, 200);
   assert.equal(allowed.body.length, 1);
-  assert.equal(allowed.body[0].email, 'ada@example.com');
+  assert.equal(allowed.body[0].email, "ada@example.com");
 });
 
-test('admin updates the contact message status and validates input', async () => {
-  const contact = await request(app).post('/api/contact').send({
-    name: 'Ada',
-    email: 'ada@example.com',
-    message: 'Hello',
+test("admin updates the contact message status and validates input", async () => {
+  const contact = await request(app).post("/api/contact").send({
+    name: "Ada",
+    email: "ada@example.com",
+    message: "Hello",
   });
 
-  const admin = await createTestUser({ name: 'Admin', role: 'admin' });
+  const admin = await createTestUser({ name: "Admin", role: "admin" });
 
   const invalid = await request(app)
     .put(`/api/messages/${contact.body.id}`)
     .set(authHeader(admin.token))
-    .send({ status: 'pending' });
+    .send({ status: "pending" });
   assert.equal(invalid.status, 400);
 
   const updated = await request(app)
     .put(`/api/messages/${contact.body.id}`)
     .set(authHeader(admin.token))
-    .send({ status: 'archived' });
+    .send({ status: "archived" });
   assert.equal(updated.status, 200);
-  assert.equal(updated.body.status, 'archived');
+  assert.equal(updated.body.status, "archived");
 
   const missing = await request(app)
     .put(`/api/messages/${new mongoose.Types.ObjectId()}`)
     .set(authHeader(admin.token))
-    .send({ status: 'read' });
+    .send({ status: "read" });
   assert.equal(missing.status, 404);
 
   const filtered = await request(app)
-    .get('/api/messages?status=archived')
+    .get("/api/messages?status=archived")
     .set(authHeader(admin.token));
   assert.equal(filtered.status, 200);
   assert.equal(filtered.body.length, 1);

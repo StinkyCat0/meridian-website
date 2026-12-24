@@ -35,6 +35,9 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Format check
+        run: npm run format:check
+
       - name: Lint
         run: npm run lint -w @meridian/website-web
 

@@ -1,7 +1,7 @@
 // apps/api/models/User.js - Customer account schema.
-const crypto = require('crypto');
-const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const crypto = require("crypto");
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
 
 const TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -9,28 +9,28 @@ const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: [true, 'Name is required'],
+      required: [true, "Name is required"],
       trim: true,
-      maxlength: [100, 'Name cannot exceed 100 characters'],
+      maxlength: [100, "Name cannot exceed 100 characters"],
     },
     email: {
       type: String,
-      required: [true, 'Email is required'],
+      required: [true, "Email is required"],
       unique: true, // creates the index
       lowercase: true,
       trim: true,
-      match: [/^\S+@\S+\.\S+$/, 'Please enter a valid email'],
+      match: [/^\S+@\S+\.\S+$/, "Please enter a valid email"],
     },
     password: {
       type: String,
-      required: [true, 'Password is required'],
-      minlength: [8, 'Password must be at least 8 characters'],
+      required: [true, "Password is required"],
+      minlength: [8, "Password must be at least 8 characters"],
       select: false, // never returned by queries unless explicitly requested
     },
     role: {
       type: String,
-      enum: ['user', 'admin'],
-      default: 'user',
+      enum: ["user", "admin"],
+      default: "user",
       index: true,
     },
     isVerified: { type: Boolean, default: false },
@@ -60,13 +60,13 @@ const userSchema = new mongoose.Schema(
       stripeCustomerId: { type: String, index: true },
       plan: {
         type: String,
-        enum: ['free', 'basic', 'pro', 'enterprise'],
-        default: 'free',
+        enum: ["free", "basic", "pro", "enterprise"],
+        default: "free",
       },
       status: {
         type: String,
-        enum: ['active', 'canceled', 'past_due', 'trialing'],
-        default: 'active',
+        enum: ["active", "canceled", "past_due", "trialing"],
+        default: "active",
       },
       currentPeriodEnd: Date,
       cancelAtPeriodEnd: { type: Boolean, default: false },
@@ -100,19 +100,19 @@ function lockoutDurationMs() {
 }
 
 // Virtual: is the account currently locked?
-userSchema.virtual('isLocked').get(function isLocked() {
+userSchema.virtual("isLocked").get(function isLocked() {
   return !!(this.lockUntil && this.lockUntil > Date.now());
 });
 
 // Hash the password only when it changed. Mongoose 9: no `next` callback.
-userSchema.pre('save', async function hashPassword() {
-  if (!this.isModified('password')) return;
+userSchema.pre("save", async function hashPassword() {
+  if (!this.isModified("password")) return;
   this.password = await bcrypt.hash(this.password, bcryptRounds());
 });
 
 // Compare a candidate password against the stored hash.
 userSchema.methods.comparePassword = async function comparePassword(candidate) {
-  if (typeof candidate !== 'string' || !this.password) return false;
+  if (typeof candidate !== "string" || !this.password) return false;
   return bcrypt.compare(candidate, this.password);
 };
 
@@ -138,8 +138,8 @@ userSchema.methods.getPublicProfile = function getPublicProfile() {
       canAccessCrm: this.access?.canAccessCrm === true,
     },
     subscription: {
-      plan: this.subscription?.plan || 'free',
-      status: this.subscription?.status || 'active',
+      plan: this.subscription?.plan || "free",
+      status: this.subscription?.status || "active",
       stripeCustomerId: this.subscription?.stripeCustomerId || null,
       currentPeriodEnd: this.subscription?.currentPeriodEnd || null,
       cancelAtPeriodEnd: this.subscription?.cancelAtPeriodEnd === true,
@@ -152,24 +152,25 @@ userSchema.methods.getPublicProfile = function getPublicProfile() {
 };
 
 // Generate an email verification token; only the hash is persisted.
-userSchema.methods.generateVerificationToken = function generateVerificationToken() {
-  const rawToken = crypto.randomBytes(32).toString('hex');
-  this.verificationToken = crypto
-    .createHash('sha256')
-    .update(rawToken)
-    .digest('hex')
-    .toLowerCase();
-  this.verificationTokenExpires = new Date(Date.now() + TOKEN_TTL_MS);
-  return rawToken;
-};
+userSchema.methods.generateVerificationToken =
+  function generateVerificationToken() {
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    this.verificationToken = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex")
+      .toLowerCase();
+    this.verificationTokenExpires = new Date(Date.now() + TOKEN_TTL_MS);
+    return rawToken;
+  };
 
 // Generate a password reset token; only the hash is persisted.
 userSchema.methods.generateResetToken = function generateResetToken() {
-  const rawToken = crypto.randomBytes(32).toString('hex');
+  const rawToken = crypto.randomBytes(32).toString("hex");
   this.resetPasswordToken = crypto
-    .createHash('sha256')
+    .createHash("sha256")
     .update(rawToken)
-    .digest('hex')
+    .digest("hex")
     .toLowerCase();
   this.resetPasswordExpires = new Date(Date.now() + TOKEN_TTL_MS);
   return rawToken;
@@ -185,37 +186,44 @@ userSchema.methods.incLoginAttempts = async function incLoginAttempts() {
   // A lock exists but has already run out: restart the attempt window.
   const lockExpired = {
     $and: [
-      { $ne: [{ $type: '$lockUntil' }, 'missing'] },
-      { $ne: ['$lockUntil', null] },
-      { $lte: ['$lockUntil', now] },
+      { $ne: [{ $type: "$lockUntil" }, "missing"] },
+      { $ne: ["$lockUntil", null] },
+      { $lte: ["$lockUntil", now] },
     ],
   };
 
-  return this.updateOne([
-    {
-      $set: {
-        loginAttempts: {
-          $cond: [lockExpired, 1, { $add: [{ $ifNull: ['$loginAttempts', 0] }, 1] }],
+  return this.updateOne(
+    [
+      {
+        $set: {
+          loginAttempts: {
+            $cond: [
+              lockExpired,
+              1,
+              { $add: [{ $ifNull: ["$loginAttempts", 0] }, 1] },
+            ],
+          },
         },
       },
-    },
-    {
-      $set: {
-        lockUntil: {
-          $cond: [
-            {
-              $and: [
-                { $not: [lockExpired] },
-                { $gte: ['$loginAttempts', maxAttempts] },
-              ],
-            },
-            nextLockUntil,
-            '$$REMOVE',
-          ],
+      {
+        $set: {
+          lockUntil: {
+            $cond: [
+              {
+                $and: [
+                  { $not: [lockExpired] },
+                  { $gte: ["$loginAttempts", maxAttempts] },
+                ],
+              },
+              nextLockUntil,
+              "$$REMOVE",
+            ],
+          },
         },
       },
-    },
-  ], { updatePipeline: true });
+    ],
+    { updatePipeline: true },
+  );
 };
 
 // Clear failed login state after a successful login.
@@ -227,14 +235,19 @@ userSchema.methods.resetLoginAttempts = async function resetLoginAttempts() {
 };
 
 // Static: find a user and validate the password in one call.
-userSchema.statics.findByCredentials = async function findByCredentials(email, password) {
-  const user = await this.findOne({ email: String(email).toLowerCase() }).select('+password');
-  if (!user) throw new Error('Invalid email or password');
+userSchema.statics.findByCredentials = async function findByCredentials(
+  email,
+  password,
+) {
+  const user = await this.findOne({
+    email: String(email).toLowerCase(),
+  }).select("+password");
+  if (!user) throw new Error("Invalid email or password");
 
   const isMatch = await user.comparePassword(password);
-  if (!isMatch) throw new Error('Invalid email or password');
+  if (!isMatch) throw new Error("Invalid email or password");
 
   return user;
 };
 
-module.exports = mongoose.model('User', userSchema);
+module.exports = mongoose.model("User", userSchema);

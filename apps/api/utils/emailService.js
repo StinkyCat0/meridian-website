@@ -1,30 +1,30 @@
 // apps/api/utils/emailService.js - Lazy, optional outbound email.
-const nodemailer = require('nodemailer');
+const nodemailer = require("nodemailer");
 
 function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function escapeText(value) {
-  return String(value ?? '');
+  return String(value ?? "");
 }
 
 function appUrl() {
   // FRONTEND_URL is a comma-separated CORS allowlist in production. Email
   // links must use one origin, not the whole list.
-  const first = String(process.env.FRONTEND_URL || '')
-    .split(',')[0]
+  const first = String(process.env.FRONTEND_URL || "")
+    .split(",")[0]
     .trim();
-  return first.replace(/\/+$/, '');
+  return first.replace(/\/+$/, "");
 }
 
 function debugLog(message) {
-  if (process.env.DEBUG === 'true') {
+  if (process.env.DEBUG === "true") {
     console.log(`✉️ ${message}`);
   }
 }
@@ -37,7 +37,7 @@ class EmailService {
   }
 
   isConfigured() {
-    if (process.env.EMAIL_ENABLED !== 'true') return false;
+    if (process.env.EMAIL_ENABLED !== "true") return false;
     return Boolean(process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD);
   }
 
@@ -45,15 +45,17 @@ class EmailService {
     if (this.transporter) return this.transporter;
 
     if (!this.isConfigured()) {
-      debugLog('Email disabled or missing credentials; skipping outbound mail.');
+      debugLog(
+        "Email disabled or missing credentials; skipping outbound mail.",
+      );
       return null;
     }
 
-    const provider = (process.env.EMAIL_PROVIDER || 'zoho').toLowerCase();
+    const provider = (process.env.EMAIL_PROVIDER || "zoho").toLowerCase();
 
-    if (provider === 'gmail') {
+    if (provider === "gmail") {
       this.transporter = nodemailer.createTransport({
-        service: 'gmail',
+        service: "gmail",
         auth: {
           user: process.env.EMAIL_USER,
           pass: process.env.EMAIL_APP_PASSWORD,
@@ -61,9 +63,9 @@ class EmailService {
       });
     } else {
       this.transporter = nodemailer.createTransport({
-        host: process.env.EMAIL_HOST || 'smtp.zoho.com',
+        host: process.env.EMAIL_HOST || "smtp.zoho.com",
         port: Number.parseInt(process.env.EMAIL_PORT, 10) || 465,
-        secure: process.env.EMAIL_SECURE !== 'false',
+        secure: process.env.EMAIL_SECURE !== "false",
         auth: {
           user: process.env.EMAIL_USER,
           pass: process.env.EMAIL_APP_PASSWORD,
@@ -77,7 +79,7 @@ class EmailService {
 
   from() {
     return {
-      name: process.env.EMAIL_FROM_NAME || 'Meridian Studios',
+      name: process.env.EMAIL_FROM_NAME || "Meridian Studios",
       address: process.env.EMAIL_FROM || process.env.EMAIL_USER,
     };
   }
@@ -101,7 +103,7 @@ class EmailService {
       return info;
     } catch (error) {
       console.error(`✉️ Email send failed: ${error.message}`);
-      throw new Error('Failed to send email');
+      throw new Error("Failed to send email");
     }
   }
 
@@ -112,7 +114,7 @@ class EmailService {
 
     return this.send({
       to: user.email,
-      subject: 'Verify your Meridian Studios account',
+      subject: "Verify your Meridian Studios account",
       html: `
         <!DOCTYPE html>
         <html>
@@ -140,7 +142,7 @@ class EmailService {
 
     return this.send({
       to: user.email,
-      subject: 'Meridian Studios — Password Reset Request',
+      subject: "Meridian Studios — Password Reset Request",
       html: `
         <!DOCTYPE html>
         <html>
@@ -164,12 +166,15 @@ class EmailService {
   async sendContact({ name, email, subject, message }) {
     const safeName = escapeHtml(name);
     const safeEmail = escapeHtml(email);
-    const safeSubject = escapeHtml(subject || 'New Message');
+    const safeSubject = escapeHtml(subject || "New Message");
     const safeMessage = escapeHtml(message);
-    const safeSubjectText = escapeText(subject || 'New Message');
+    const safeSubjectText = escapeText(subject || "New Message");
 
     return this.send({
-      to: process.env.EMAIL_FROM || process.env.EMAIL_USER || 'antonio@meridianstudios.org',
+      to:
+        process.env.EMAIL_FROM ||
+        process.env.EMAIL_USER ||
+        "antonio@meridianstudios.org",
       subject: `Contact Form: ${safeSubjectText}`,
       html: `
         <!DOCTYPE html>
@@ -190,16 +195,16 @@ class EmailService {
   }
 
   async sendMfaCode({ to, name, code, expiresInMinutes }) {
-    const safeName = escapeHtml(name || 'there');
+    const safeName = escapeHtml(name || "there");
     const safeCode = escapeHtml(code);
     const safeMinutes = escapeHtml(expiresInMinutes);
-    const textName = escapeText(name || 'there');
+    const textName = escapeText(name || "there");
     const textCode = escapeText(code);
     const textMinutes = escapeText(expiresInMinutes);
 
     return this.send({
       to,
-      subject: 'Your Meridian verification code',
+      subject: "Your Meridian verification code",
       html: `
         <!DOCTYPE html>
         <html>

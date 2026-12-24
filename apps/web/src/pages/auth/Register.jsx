@@ -84,7 +84,9 @@ export default function Register() {
       } else if (err?.status === 429) {
         setError("Too many attempts. Please try again later.");
       } else {
-        setError(err?.message || "Unable to create your account. Please try again.");
+        setError(
+          err?.message || "Unable to create your account. Please try again.",
+        );
       }
     } finally {
       setLoading(false);

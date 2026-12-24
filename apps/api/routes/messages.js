@@ -1,9 +1,9 @@
 // apps/api/routes/messages.js - Admin inbox for contact-form submissions.
-const express = require('express');
-const mongoose = require('mongoose');
-const Message = require('../models/Message');
-const { protect, admin } = require('../middleware/authMiddleware');
-const { rateLimit } = require('express-rate-limit');
+const express = require("express");
+const mongoose = require("mongoose");
+const Message = require("../models/Message");
+const { protect, admin } = require("../middleware/authMiddleware");
+const { rateLimit } = require("express-rate-limit");
 
 const router = express.Router();
 const inboxLimiter = rateLimit({
@@ -11,22 +11,22 @@ const inboxLimiter = rateLimit({
   limit: 120,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
 });
 
-const STATUSES = ['new', 'read', 'archived'];
+const STATUSES = ["new", "read", "archived"];
 
 function invalidId(res) {
-  return res.status(404).json({ message: 'Message not found' });
+  return res.status(404).json({ message: "Message not found" });
 }
 
 // GET /api/messages - list contact messages, newest first
-router.get('/', inboxLimiter, protect, admin, async (req, res) => {
+router.get("/", inboxLimiter, protect, admin, async (req, res) => {
   const filter = {};
 
   if (req.query.status !== undefined) {
     if (!STATUSES.includes(req.query.status)) {
-      return res.status(400).json({ message: 'Invalid status' });
+      return res.status(400).json({ message: "Invalid status" });
     }
     filter.status = req.query.status;
   }
@@ -36,12 +36,12 @@ router.get('/', inboxLimiter, protect, admin, async (req, res) => {
 });
 
 // PUT /api/messages/:id - update the status of a contact message
-router.put('/:id', inboxLimiter, protect, admin, async (req, res) => {
+router.put("/:id", inboxLimiter, protect, admin, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res);
 
-  const status = req.body?.status === undefined ? 'read' : req.body.status;
+  const status = req.body?.status === undefined ? "read" : req.body.status;
   if (!STATUSES.includes(status)) {
-    return res.status(400).json({ message: 'Invalid status' });
+    return res.status(400).json({ message: "Invalid status" });
   }
 
   const message = await Message.findById(req.params.id);

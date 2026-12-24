@@ -507,7 +507,9 @@ const MFA_PAYLOAD = {
 };
 
 test("mfa-email requires the studio token", async () => {
-  const res = await request(app).post("/api/studio/mfa-email").send(MFA_PAYLOAD);
+  const res = await request(app)
+    .post("/api/studio/mfa-email")
+    .send(MFA_PAYLOAD);
   assert.equal(res.status, 401);
 });
 
