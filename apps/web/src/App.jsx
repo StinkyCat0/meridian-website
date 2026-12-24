@@ -49,6 +49,13 @@ const trackDemoVisit = (key) => {
   localStorage.setItem(storageKey, visits.toString());
 };
 
+const DEMO_LINKS = [
+  { name: 'Oral Wellness', path: '/san-marcos-dental', desc: 'Boutique Medical', key: 'dental' },
+  { name: 'LuxeSM Salon', path: '/luxe-sm', desc: 'Aesthetic Studio', key: 'luxesm' },
+  { name: 'The Daily Knead', path: '/bakery', desc: 'Artisanal Bakery', key: 'bakery' },
+  { name: 'CorroWear', path: '/corrowear', desc: 'Bespoke Studio', key: 'corrowear' },
+];
+
 const App = () => {
   const location = useLocation();
   const [isDemoMenuOpen, setIsDemoMenuOpen] = useState(false);
@@ -61,15 +68,8 @@ const App = () => {
                      location.pathname === '/verify-email' ||
                      location.pathname.startsWith('/dashboard/chat');
 
-  const demoLinks = [
-    { name: 'Oral Wellness', path: '/san-marcos-dental', desc: 'Boutique Medical', key: 'dental' },
-    { name: 'LuxeSM Salon', path: '/luxe-sm', desc: 'Aesthetic Studio', key: 'luxesm' },
-    { name: 'The Daily Knead', path: '/bakery', desc: 'Artisanal Bakery', key: 'bakery' },
-    { name: 'CorroWear', path: '/corrowear', desc: 'Bespoke Studio', key: 'corrowear' },
-  ];
-
   useEffect(() => {
-    const currentDemo = demoLinks.find(d => location.pathname.startsWith(d.path));
+    const currentDemo = DEMO_LINKS.find(d => location.pathname.startsWith(d.path));
     if (currentDemo) {
       // Local counter stays as an offline fallback; the API call never blocks navigation.
       trackDemoVisit(currentDemo.key);
@@ -124,7 +124,7 @@ const App = () => {
                         </div>
 
                         {/* Demo links with visit counts */}
-                        {demoLinks.map((demo) => {
+                        {DEMO_LINKS.map((demo) => {
                           const visits = getDemoVisits(demo.key);
                           return (
                             <Link key={demo.path} to={demo.path} onClick={() => setIsDemoMenuOpen(false)}

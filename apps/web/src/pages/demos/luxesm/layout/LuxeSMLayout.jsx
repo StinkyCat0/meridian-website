@@ -1,13 +1,12 @@
 // src/pages/luxesm/layout/LuxeSMLayout.jsx
 import React, { useState, useEffect } from 'react';
-import { Outlet, Link, useLocation } from 'react-router-dom';
+import { Outlet, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, Instagram, MapPin, Phone } from 'lucide-react';
 
 const LuxeSMLayout = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const location = useLocation();
 
   // Scroll effect for nav
   useEffect(() => {

@@ -70,7 +70,7 @@ export default function AdminChatRooms() {
       
       setShowForm(false);
       setFormData({ name: '', description: '', isReadOnly: false });
-    } catch (err) {
+    } catch {
       setError('Failed to save room');
     }
   };
@@ -88,7 +88,7 @@ export default function AdminChatRooms() {
       if (!res.ok) throw new Error('Failed to delete');
       
       setRooms(prev => prev.filter(r => r.id !== roomId));
-    } catch (err) {
+    } catch {
       setError('Failed to delete room');
     }
   };

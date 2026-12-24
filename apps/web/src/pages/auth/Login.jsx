@@ -189,7 +189,7 @@ export default function Login() {
         setMfaBusy(false);
       }
     },
-    [mfa],
+    [form.email, loginEmail, mfa],
   );
 
   const performLogin = async (email, password) => {
