@@ -452,9 +452,17 @@ The workflow pins the cloudflared version and SHA-256 digest, connects through
 the current `origin/main`, disables local hooks during its fast-forward, and runs
 `scripts/deploy.sh`. It never uses `StrictHostKeyChecking=no` or `ssh-keyscan` and never exposes
 port 22 publicly. The gateway holds `/home/ssourin/.meridian-website-deploy.lock`; manual
-`scripts/deploy.sh` runs use the same lock, so a CI deploy and a manual deploy cannot race. The
-deploy job runs only after the required `CI` workflow succeeds on `main`; nginx configuration
+`scripts/deploy.sh` runs use the same lock, so a CI deploy and a manual deploy cannot race. The deploy job runs only after the required `CI` workflow succeeds on `main`; nginx configuration
 remains a separate reviewed host operation.
+
+Keep the production checkout deploy-only and on clean `main`. Do feature work in a separate Git
+worktree or clone so a deploy never depends on local edits or an untracked preview directory.
+
+`.github/workflows/monitor.yml` runs every 15 minutes and on manual dispatch. It checks the public
+website API health and verifies the homepage's built entry asset returns non-empty content. Failures fail the workflow and create/update the GitHub issue
+`Production monitor failure - meridianstudios.org`; recovery closes the issue. The deploy workflow
+also tracks failures in `Deployment failure - meridian-website` and closes it after a successful
+recovery. No external monitoring service or secret values are involved.
 
 If a deploy fails, the previous web root is retained at `/usr/share/nginx/meridianstudios.org.backup-*`
 and the script restores it on publish, PM2, loopback, or asset-verification failures. For approved
