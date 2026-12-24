@@ -403,16 +403,21 @@ WEB_ROOT=/usr/share/nginx/meridianstudios.org PM2_NAME=meridian-backend npm run 
 `scripts/deploy.sh` takes the shared host deploy lock (unless the SSH gateway already holds it),
 unsets production runtime secrets before dependency/build steps, lints and builds the SPA, verifies
 the staged `index.html` and entry asset, backs up the previous web root, and publishes with rsync
-(or a directory swap fallback). It then reloads the PM2 process, checks the loopback API health
-body (`status: ok`, `database: up`), verifies the PM2 process is `online` with the expected
-script/cwd, confirms port `2000` is bound only on loopback, and verifies nginx serves the built
-entry asset with bytes matching the staged build. If the live process still points at the
-pre-monorepo `backend/server.js` path, it deletes and recreates it from
-`deploy/pm2/ecosystem.config.cjs` only after both files pass `node --check`. It never touches nginx
-config, runs migrations, or reads `.env`; dependencies are reinstalled only when
-`package-lock.json` changes. A failed publish or health/asset check restores the previous web
-root. API rollback still requires checking out the previous `main` SHA and running the manual
-rollback procedure below because the API runs directly from source.
+(or a directory swap fallback). It also stages a release-specific API artifact under
+`$MERIDIAN_WEBSITE_STATE_DIR/releases/<timestamp>-<sha>/apps/api`, points
+`$MERIDIAN_WEBSITE_STATE_DIR/current-api` at it, and starts PM2 with that artifact path. The staged
+artifact keeps the API source and a `node_modules` symlink, while `.env` and uploads stay at their
+stable checked-in paths; `DOTENV_CONFIG_PATH` is passed explicitly so the release does not depend
+on `cwd`. It then checks the loopback API health body (`status: ok`, `database: up`), verifies the
+PM2 process is `online` with the expected release script/cwd, confirms port `2000` is bound only on
+loopback, and verifies nginx serves the built entry asset with bytes matching the staged build.
+
+If API start, health, PM2 state, or loopback verification fails, the script restores the previous
+web root and starts the previous API artifact path when one exists. On a first deploy it falls
+back to the previous PM2 script/cwd (for example the legacy source checkout). It never touches
+nginx config, runs migrations, or reads `.env`; dependencies are reinstalled only when
+`package-lock.json` changes. `scripts/test-api-release.sh` exercises staging, atomic release
+selection, and rollback without touching production.
 
 ### GitHub Actions deploy
 
@@ -452,10 +457,12 @@ deploy job runs only after the required `CI` workflow succeeds on `main`; nginx 
 remains a separate reviewed host operation.
 
 If a deploy fails, the previous web root is retained at `/usr/share/nginx/meridianstudios.org.backup-*`
-and the script restores it on publish, PM2, loopback, or asset-verification failures. To roll back
-API code, check out the previous SHA from `main`, rebuild/reload, or run the manual rollback
-commands below. The host workspace is not automatically reset on failure. Inspect the deploy log
-before retrying; never bypass the gateway or edit nginx config as part of an automatic deploy.
+and the script restores it on publish, PM2, loopback, or asset-verification failures. For approved
+artifacts, the script restores the previous `current-api` release and restarts PM2 from it on API
+start, health, PM2-state, or loopback failures. On a first artifact deploy it falls back to the
+previous PM2 script/cwd. The production checkout itself is not reset on failure; inspect the deploy
+log before retrying and never bypass the gateway or edit nginx config as part of an automatic
+deploy.
 
 ## Rollback
 
@@ -464,16 +471,25 @@ Keep the previous release SHA and a copy of the current nginx config before chan
 **Web/API code:**
 
 ```bash
-cd /home/ssourin/meridian-project
-git checkout <previous-sha>
-npm ci
-npm run build
-rsync -a --delete apps/web/dist/ /usr/share/nginx/meridianstudios.org/
-pm2 reload meridian-backend --update-env
-curl -fsS https://meridianstudios.org/api/health
+# Restore the retained web root backup.
+rsync -a --delete /usr/share/nginx/meridianstudios.org.backup-<timestamp>/ \
+  /usr/share/nginx/meridianstudios.org/
+
+# Select and start the previous API release artifact. The deploy output prints
+# the exact path; the pointer lives at $MERIDIAN_WEBSITE_STATE_DIR/current-api.
+ln -sfn /home/ssourin/meridian-website-data/releases/<previous-release>/apps/api \
+  /home/ssourin/meridian-website-data/current-api
+API_APP_DIR=/home/ssourin/meridian-website-data/releases/<previous-release>/apps/api \
+  DOTENV_CONFIG_PATH=/home/ssourin/meridian-project/apps/api/.env \
+  NODE_ENV=production HOST=127.0.0.1 PORT=2000 TRUST_PROXY=1 \
+  pm2 start /home/ssourin/meridian-project/deploy/pm2/ecosystem.config.cjs \
+  --only meridian-backend --env production
+curl -fsS http://127.0.0.1:2000/api/health
 ```
 
-If the previous release's web artifacts were archived, restore them to the web root instead of
+The release artifact contains the API source and a `node_modules` symlink, so it does not need a
+checkout or rebuild to roll back. `.env` and uploads remain at their stable checked-in paths. If
+the previous release's web artifacts were archived, restore them to the web root instead of
 rebuilding.
 
 **nginx:** restore the backups, validate, reload:
@@ -486,8 +502,9 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 **PM2:** if a bad environment change caused the failure, revert `apps/api/.env` or the ecosystem
-file, then `pm2 reload meridian-backend --update-env`. `pm2 delete meridian-backend` followed by a
-fresh `pm2 start deploy/pm2/ecosystem.config.cjs --env production` is the last resort.
+file, then `pm2 reload meridian-backend --update-env`. Prefer selecting a previous release with
+`current-api` and starting `deploy/pm2/ecosystem.config.cjs` with that `API_APP_DIR`; a fresh
+`pm2 start deploy/pm2/ecosystem.config.cjs --env production` without an artifact is the last resort.
 
 **Database:** migrations/index changes are additive. Do not drop collections to roll back. Take a
 MongoDB backup before a release that changes indexes or data shape.

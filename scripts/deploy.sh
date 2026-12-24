@@ -34,6 +34,7 @@ umask 022
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/scripts/lib/api-release.sh"
 
 BRANCH="$(git symbolic-ref --short -q HEAD || true)"
 if [ "${ALLOW_NON_MAIN:-0}" != "1" ] && [ "$BRANCH" != "main" ]; then
@@ -68,6 +69,7 @@ NGINX_CHECK_URL="${NGINX_CHECK_URL:-http://[::1]/}"
 WEB_HOST="${WEB_HOST:-meridianstudios.org}"
 STATE_DIR="${MERIDIAN_WEBSITE_STATE_DIR:-/home/ssourin/meridian-website-data}"
 DEPLOY_LOCK="${DEPLOY_LOCK:-/home/ssourin/.meridian-website-deploy.lock}"
+CURRENT_API="$STATE_DIR/current-api"
 DIST="$ROOT/apps/web/dist"
 STAGE=""
 BACKUP=""
@@ -85,7 +87,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for cmd in node npm git curl flock ss sha256sum cmp; do
+for cmd in node npm git curl flock ss sha256sum cmp readlink; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "error: $cmd is not installed" >&2
     exit 1
@@ -157,8 +159,6 @@ if ! command -v pm2 >/dev/null 2>&1; then
   exit 1
 fi
 PM2_AVAILABLE=1
-EXPECTED_CWD="$(cd "$ROOT/apps/api" && pwd -P)"
-EXPECTED_SCRIPT="$EXPECTED_CWD/server.js"
 ECOSYSTEM="$ROOT/deploy/pm2/ecosystem.config.cjs"
 
 read_pm2_state() {
@@ -182,15 +182,77 @@ read_pm2_state() {
   ' "$1" || true
 }
 
+start_api_at() {
+  local app_dir="$1"
+  if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
+    pm2 delete "$PM2_NAME" >/dev/null 2>&1 || true
+  fi
+  API_APP_DIR="$app_dir" DOTENV_CONFIG_PATH="$ROOT/apps/api/.env" \
+    NODE_ENV=production HOST=127.0.0.1 PORT="$API_PORT" TRUST_PROXY=1 \
+    pm2 start "$ECOSYSTEM" --only "$PM2_NAME" --env production
+}
+
+wait_for_health() {
+  local healthy=0
+  local body=""
+  for _ in $(seq 1 20); do
+    body="$(curl -sS --noproxy '*' -fsS --max-time 2 \
+      "http://127.0.0.1:${API_PORT}/api/health" 2>/dev/null || true)"
+    if printf '%s' "$body" | grep -q '"status":"ok"' &&
+      printf '%s' "$body" | grep -q '"database":"up"'; then
+      healthy=1
+      break
+    fi
+    sleep 1
+  done
+  [ "$healthy" = "1" ]
+}
+
+rollback_api() {
+  if [ -n "$PREVIOUS_APP_DIR" ] && [ -d "$PREVIOUS_APP_DIR" ]; then
+    if [ -n "$PREVIOUS_API_RELEASE" ] && [ -d "$PREVIOUS_API_RELEASE" ]; then
+      activate_api_release "$STATE_DIR" "$PREVIOUS_API_RELEASE"
+    else
+      rm -f "$CURRENT_API"
+    fi
+    echo "==> Restoring previous API artifact $PREVIOUS_APP_DIR" >&2
+    if start_api_at "$PREVIOUS_APP_DIR" >/dev/null 2>&1 && wait_for_health; then
+      echo "previous API artifact restored" >&2
+    else
+      echo "error: previous API artifact could not be restored; inspect pm2 logs" >&2
+    fi
+  else
+    echo "error: no previous API artifact is available for rollback" >&2
+  fi
+}
+
 echo "==> Checking API and PM2 config syntax"
-node --check "$EXPECTED_SCRIPT"
 if [ ! -f "$ECOSYSTEM" ]; then
   echo "error: PM2 ecosystem config not found at $ECOSYSTEM" >&2
   exit 1
 fi
 node --check "$ECOSYSTEM"
 
-TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+ TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+TIMESTAMP_RELEASE="$(git rev-parse --short HEAD)"
+PM2_STATE_BEFORE="$(read_pm2_state "$PM2_NAME")"
+PREV_SCRIPT="$(printf '%s' "$PM2_STATE_BEFORE" | awk -F '\t' '{print $2}')"
+PREV_CWD="$(printf '%s' "$PM2_STATE_BEFORE" | awk -F '\t' '{print $3}')"
+PREVIOUS_API_RELEASE="$(current_api_release "$STATE_DIR")"
+PREVIOUS_APP_DIR=""
+if [ -n "$PREV_SCRIPT" ] && [ "$PREV_SCRIPT" = "$PREV_CWD/server.js" ]; then
+  PREVIOUS_APP_DIR="$PREV_CWD"
+fi
+if [ -n "$PREVIOUS_API_RELEASE" ] && [ -d "$PREVIOUS_API_RELEASE" ]; then
+  PREVIOUS_APP_DIR="$PREVIOUS_API_RELEASE"
+fi
+
+echo "==> Staging API release artifact"
+RELEASE_API="$(stage_api_release "$ROOT" "$STATE_DIR" "${TIMESTAMP}-${TIMESTAMP_RELEASE}")"
+EXPECTED_CWD="$RELEASE_API"
+EXPECTED_SCRIPT="$RELEASE_API/server.js"
+node --check "$EXPECTED_SCRIPT"
+
 BACKUP="$WEB_ROOT.backup-$TIMESTAMP"
 restore_web() {
   if [ "$BACKUP_CREATED" = "1" ] && [ -d "$BACKUP" ]; then
@@ -250,44 +312,20 @@ else
 fi
 
 if [ "$PM2_AVAILABLE" = "1" ]; then
-  PM2_STATE="$(read_pm2_state "$PM2_NAME")"
-  CURRENT_STATUS="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $1}')"
-  CURRENT_SCRIPT="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $2}')"
-  CURRENT_CWD="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $3}')"
-
-  if [ "$CURRENT_SCRIPT" = "$EXPECTED_SCRIPT" ]; then
-    echo "==> Reloading PM2 process $PM2_NAME"
-    NODE_ENV=production HOST=127.0.0.1 PORT="$API_PORT" TRUST_PROXY=1 \
-      pm2 reload "$PM2_NAME" --update-env \
-      || NODE_ENV=production HOST=127.0.0.1 PORT="$API_PORT" TRUST_PROXY=1 \
-        pm2 restart "$PM2_NAME" --update-env
-  else
-    if [ -n "$CURRENT_SCRIPT" ]; then
-      echo "==> Migrating PM2 process $PM2_NAME (was: $CURRENT_SCRIPT)"
-    else
-      echo "==> Starting PM2 process $PM2_NAME from $ECOSYSTEM"
-    fi
-    if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
-      pm2 delete "$PM2_NAME"
-    fi
-    pm2 start "$ECOSYSTEM" --only "$PM2_NAME" --env production
+  activate_api_release "$STATE_DIR" "$RELEASE_API"
+  echo "==> Starting PM2 process $PM2_NAME from API release $RELEASE_API"
+  if ! start_api_at "$RELEASE_API"; then
+    echo "error: PM2 start failed for API release $RELEASE_API" >&2
+    restore_web
+    rollback_api
+    exit 1
   fi
 
   echo "==> Waiting for http://127.0.0.1:${API_PORT}/api/health"
-  HEALTHY=0
-  for _ in $(seq 1 20); do
-    BODY="$(curl -sS --noproxy '*' -fsS --max-time 2 \
-      "http://127.0.0.1:${API_PORT}/api/health" 2>/dev/null || true)"
-    if printf '%s' "$BODY" | grep -q '"status":"ok"' &&
-      printf '%s' "$BODY" | grep -q '"database":"up"'; then
-      HEALTHY=1
-      break
-    fi
-    sleep 1
-  done
-  if [ "$HEALTHY" != "1" ]; then
+  if ! wait_for_health; then
     echo "error: API health check did not return status ok/database up within 20s." >&2
     restore_web
+    rollback_api
     echo "       Inspect with: pm2 logs '$PM2_NAME'" >&2
     exit 1
   fi
@@ -302,6 +340,7 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
     [ "$AFTER_CWD" != "$EXPECTED_CWD" ]; then
     echo "error: PM2 process $PM2_NAME did not verify (status=${AFTER_STATUS:-missing}, script=${AFTER_SCRIPT:-missing}, cwd=${AFTER_CWD:-missing})" >&2
     restore_web
+    rollback_api
     exit 1
   fi
 
@@ -310,6 +349,7 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
   if [ -z "$LISTENERS" ]; then
     echo "error: no listener found on API port ${API_PORT}" >&2
     restore_web
+    rollback_api
     exit 1
   fi
   if printf '%s\n' "$LISTENERS" | awk '{print $4}' |
@@ -317,6 +357,7 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
     echo "error: API port ${API_PORT} is not loopback-only:" >&2
     printf '%s\n' "$LISTENERS" >&2
     restore_web
+    rollback_api
     exit 1
   fi
 
@@ -362,10 +403,13 @@ if [ "$BACKUP_CREATED" = "1" ]; then
   else
     echo "  rsync -a --delete '$BACKUP/' '$WEB_ROOT/'"
   fi
-  echo "  pm2 reload '$PM2_NAME' --update-env"
+  if [ -n "$PREVIOUS_API_RELEASE" ]; then
+    echo "  API release pointer: ln -sfn '$PREVIOUS_API_RELEASE' '$CURRENT_API'"
+    echo "  API rollback: API_APP_DIR='$PREVIOUS_API_RELEASE' DOTENV_CONFIG_PATH='$ROOT/apps/api/.env' \\"
+    echo "    pm2 start '$ECOSYSTEM' --only '$PM2_NAME' --env production"
+  fi
   echo "  # once the deploy is confirmed good: rm -rf '$BACKUP'"
 else
   echo "No previous web root existed, so there is no web build to roll back to."
-  echo "Rollback (API only):"
-  echo "  pm2 reload '$PM2_NAME' --update-env"
+  echo "API release artifact: $RELEASE_API"
 fi
