@@ -14,6 +14,10 @@ affected endpoint, a minimal reproduction, and the impact. Do not include live c
 - CORS allows configured origins only.
 - The CRM bridge requires a shared secret or a signed, short-lived JWT. The website token cannot
   grant CRM roles.
+- Dependency status (2026-12-24): `npm audit --omit=dev` is clean. The two moderate advisories in
+  `nodemon`/`minimatch` are dev-only; the only automated fix downgrades `nodemon` to 3.1.11, so it
+  is deliberately blocked rather than applied with `npm audit fix --force`. Revisit when nodemon
+  publishes a dependency update or the tool is replaced.
 
 ## If a secret is exposed
 
