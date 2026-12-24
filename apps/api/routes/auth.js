@@ -44,6 +44,10 @@ const handoffLimiter = sharedRateLimit({
   legacyHeaders: false,
   skip: () => process.env.RATE_LIMIT_DISABLED === "true",
 });
+const profileLimiter = rateLimit({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: 120,
+});
 
 const FORGOT_PASSWORD_MESSAGE =
   "If an account exists with that email, a reset link has been sent.";
@@ -351,7 +355,7 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res, next) => {
 });
 
 // GET /api/auth/me - Current user's public profile.
-router.get("/me", protect, (req, res) => {
+router.get("/me", profileLimiter, protect, (req, res) => {
   res.json(req.user.getPublicProfile());
 });
 

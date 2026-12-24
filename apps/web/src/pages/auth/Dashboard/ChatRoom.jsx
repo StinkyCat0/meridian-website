@@ -35,6 +35,11 @@ export default function ChatRoom() {
   const [showEmojiPicker, setShowEmojiPicker] = useState(null);
   const [showFileUpload, setShowFileUpload] = useState(false);
   const [selectedAttachment, setSelectedAttachment] = useState(null);
+  const previewUrl =
+    typeof selectedAttachment?.previewUrl === "string" &&
+    selectedAttachment.previewUrl.startsWith("blob:")
+      ? selectedAttachment.previewUrl
+      : null;
   const [replyingTo, setReplyingTo] = useState(null);
   const [expandedThreads, setExpandedThreads] = useState({});
   const [messageMenuOpen, setMessageMenuOpen] = useState(null);
@@ -733,9 +738,9 @@ export default function ChatRoom() {
               <div className="mb-3 p-3 bg-white/5 rounded-xl border border-glass-border">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    {selectedAttachment.type === 'image' ? (
+                    {selectedAttachment.type === 'image' && previewUrl ? (
                       <img 
-                        src={selectedAttachment.previewUrl} 
+                        src={previewUrl} 
                         alt={selectedAttachment.filename}
                         className="w-12 h-12 rounded-lg object-cover border border-glass-border"
                       />

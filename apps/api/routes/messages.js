@@ -3,8 +3,10 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Message = require('../models/Message');
 const { protect, admin } = require('../middleware/authMiddleware');
+const { rateLimit } = require('../middleware/rateLimit');
 
 const router = express.Router();
+const inboxLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 
 const STATUSES = ['new', 'read', 'archived'];
 
@@ -13,7 +15,7 @@ function invalidId(res) {
 }
 
 // GET /api/messages - list contact messages, newest first
-router.get('/', protect, admin, async (req, res) => {
+router.get('/', inboxLimiter, protect, admin, async (req, res) => {
   const filter = {};
 
   if (req.query.status !== undefined) {
@@ -28,7 +30,7 @@ router.get('/', protect, admin, async (req, res) => {
 });
 
 // PUT /api/messages/:id - update the status of a contact message
-router.put('/:id', protect, admin, async (req, res) => {
+router.put('/:id', inboxLimiter, protect, admin, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return invalidId(res);
 
   const status = req.body?.status === undefined ? 'read' : req.body.status;
