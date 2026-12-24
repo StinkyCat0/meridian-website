@@ -3,10 +3,16 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Message = require('../models/Message');
 const { protect, admin } = require('../middleware/authMiddleware');
-const { rateLimit } = require('../middleware/rateLimit');
+const { rateLimit } = require('express-rate-limit');
 
 const router = express.Router();
-const inboxLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
+const inboxLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === 'true',
+});
 
 const STATUSES = ['new', 'read', 'archived'];
 

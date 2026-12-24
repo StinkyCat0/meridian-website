@@ -4,9 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { motion } from 'framer-motion'; // ← Required for <motion.aside>
 import { apiUrl, assetUrl, socketOrigin, getToken } from '../../../lib/api';
-import { 
-  Send, Paperclip, Smile, MoreVertical, Image as ImageIcon, 
-  File as FileIcon, X, ChevronDown, Plus, Minus, Reply, 
+import {
+  Send, Paperclip, Smile, MoreVertical, Image as ImageIcon,
+  File as FileIcon, X, ChevronDown, Plus, Minus, Reply,
   Edit2, Trash2, MessageSquare, Hash, PanelLeftClose, PanelLeftOpen,
   ArrowLeft, Settings, Users, Bell, Lock
 } from 'lucide-react';
@@ -43,7 +43,7 @@ export default function ChatRoom() {
   const [replyingTo, setReplyingTo] = useState(null);
   const [expandedThreads, setExpandedThreads] = useState({});
   const [messageMenuOpen, setMessageMenuOpen] = useState(null);
-  
+
   const messagesEndRef = useRef(null);
   const socketRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -58,18 +58,18 @@ export default function ChatRoom() {
   }, []);
 
   const formatTime = (date) => {
-    return new Date(date).toLocaleTimeString('en-US', { 
-      hour: 'numeric', 
+    return new Date(date).toLocaleTimeString('en-US', {
+      hour: 'numeric',
       minute: '2-digit',
-      hour12: true 
+      hour12: true
     });
   };
 
   const formatFullTimestamp = (date) => {
-    return new Date(date).toLocaleString('en-US', { 
+    return new Date(date).toLocaleString('en-US', {
       month: 'short', day: 'numeric',
       hour: 'numeric', minute: '2-digit',
-      hour12: true 
+      hour12: true
     });
   };
 
@@ -92,8 +92,8 @@ export default function ChatRoom() {
     socketRef.current.on('message:new', (message) => {
       if (message.roomId === selectedRoom) {
         if (message.parentId) {
-          setMessages(prev => prev.map(msg => 
-            msg._id === message.parentId 
+          setMessages(prev => prev.map(msg =>
+            msg._id === message.parentId
               ? { ...msg, replies: [...(msg.replies || []), message], replyCount: (msg.replyCount || 0) + 1 }
               : msg
           ));
@@ -218,7 +218,7 @@ export default function ChatRoom() {
     const token = getToken();
     try {
       let attachment = selectedAttachment;
-      
+
       if (selectedAttachment?.file) {
         const uploaded = await uploadAttachment(selectedAttachment.file, token);
         if (uploaded) attachment = uploaded;
@@ -230,7 +230,7 @@ export default function ChatRoom() {
         attachments: attachment ? [attachment] : [],
         roomId: selectedRoom,
       };
-      
+
       if (replyingTo) {
         messageData.parentId = replyingTo._id;
       }
@@ -250,17 +250,17 @@ export default function ChatRoom() {
         reactions: [],
         replies: [],
       };
-      
+
       if (messageData.parentId) {
-        setMessages(prev => prev.map(m => 
-          m._id === messageData.parentId 
+        setMessages(prev => prev.map(m =>
+          m._id === messageData.parentId
             ? { ...m, replies: [...(m.replies || []), tempMessage], replyCount: (m.replyCount || 0) + 1 }
             : m
         ));
       } else {
         setMessages(prev => [...prev, tempMessage]);
       }
-      
+
       setNewMessage('');
       setSelectedAttachment(null);
       setReplyingTo(null);
@@ -269,7 +269,7 @@ export default function ChatRoom() {
       const url = messageData.parentId
         ? apiUrl(`/chat/messages/${messageData.parentId}/reply`)
         : apiUrl(`/chat/${selectedRoom}/messages`);
-      
+
       const res = await fetch(url, {
         method: 'POST',
         headers: {
@@ -281,8 +281,8 @@ export default function ChatRoom() {
 
       if (!res.ok) {
         if (messageData.parentId) {
-          setMessages(prev => prev.map(m => 
-            m._id === messageData.parentId 
+          setMessages(prev => prev.map(m =>
+            m._id === messageData.parentId
               ? { ...m, replies: m.replies?.filter(r => r._id !== tempId), replyCount: Math.max(0, (m.replyCount || 1) - 1) }
               : m
           ));
@@ -310,14 +310,14 @@ export default function ChatRoom() {
       });
 
       if (!res.ok) throw new Error('Failed to add reaction');
-      
+
       setMessages(prev => prev.map(msg => {
         if (msg._id === messageId) {
           const existing = msg.reactions?.find(r => r.emoji === emoji);
-          const newReactions = existing 
-            ? msg.reactions.map(r => r.emoji === emoji 
-                ? { ...r, userIds: r.userIds.includes(user._id) 
-                    ? r.userIds.filter(id => id !== user._id) 
+          const newReactions = existing
+            ? msg.reactions.map(r => r.emoji === emoji
+                ? { ...r, userIds: r.userIds.includes(user._id)
+                    ? r.userIds.filter(id => id !== user._id)
                     : [...r.userIds, user._id] }
                 : r)
             : [...(msg.reactions || []), { emoji, userIds: [user._id] }];
@@ -356,7 +356,7 @@ export default function ChatRoom() {
     }
 
     const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
-    
+
     setSelectedAttachment({
       url: URL.createObjectURL(file),
       filename: file.name,
@@ -394,7 +394,7 @@ export default function ChatRoom() {
           {isSidebarExpanded ? (
             <>
               <h2 className="font-black uppercase tracking-tight text-sm">Channels</h2>
-              <button 
+              <button
                 onClick={() => setSidebarOpen(false)}
                 className="p-1.5 hover:bg-white/10 rounded-lg transition-colors lg:hidden"
                 title="Collapse sidebar"
@@ -403,7 +403,7 @@ export default function ChatRoom() {
               </button>
             </>
           ) : (
-            <button 
+            <button
               onClick={() => setSidebarOpen(true)}
               className="p-1.5 hover:bg-white/10 rounded-lg transition-colors mx-auto"
               title="Expand sidebar"
@@ -434,8 +434,8 @@ export default function ChatRoom() {
                 if (window.innerWidth < 1024) setSidebarOpen(false);
               }}
               className={`w-full text-left p-3 rounded-xl transition-all flex items-center gap-3 ${
-                selectedRoom === room.id 
-                  ? 'bg-chat-blue/20 border border-chat-blue/30 text-white' 
+                selectedRoom === room.id
+                  ? 'bg-chat-blue/20 border border-chat-blue/30 text-white'
                   : 'hover:bg-white/5 text-slate-300 hover:text-white'
               }`}
             >
@@ -451,7 +451,7 @@ export default function ChatRoom() {
               )}
             </button>
           ))}
-          
+
           {/* Admin: Manage Rooms */}
           {user?.role === 'admin' && isSidebarExpanded && (
             <button
@@ -487,13 +487,13 @@ export default function ChatRoom() {
           <div className="px-4 sm:px-6 py-3 sm:py-4 flex justify-between items-center">
             <div className="flex items-center gap-3">
               {/* Mobile sidebar toggle */}
-              <button 
+              <button
                 onClick={() => setSidebarOpen(!sidebarOpen)}
                 className="p-2 hover:bg-white/10 rounded-lg transition-colors lg:hidden"
               >
                 {sidebarOpen ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
               </button>
-              
+
               <div>
                 <h1 className="font-black uppercase tracking-tight text-lg flex items-center gap-2">
                   <Hash size={18} className="text-chat-blue-light" />
@@ -504,7 +504,7 @@ export default function ChatRoom() {
                 </p>
               </div>
             </div>
-            
+
             <div className="flex items-center gap-2">
               <span className="text-[10px] text-slate-500 hidden sm:inline">
                 {messages.length} messages
@@ -524,7 +524,7 @@ export default function ChatRoom() {
               <div className="w-9 h-9 rounded-full bg-gradient-to-br from-chat-blue to-chat-blue-light flex items-center justify-center text-xs font-bold flex-shrink-0 shadow-lg">
                 {msg.username?.[0]?.toUpperCase() || '?'}
               </div>
-              
+
               <div className={`flex-1 ${msg.userId === user?._id ? 'text-right' : ''}`}>
                 {/* Message Header with Timestamp */}
                 <div className={`flex items-baseline gap-2 mb-1 ${msg.userId === user?._id ? 'justify-end' : ''}`}>
@@ -534,11 +534,11 @@ export default function ChatRoom() {
                   </span>
                   {msg.edited && <span className="text-[9px] text-slate-500">(edited)</span>}
                 </div>
-                
+
                 {/* Message Content */}
                 <div className={`inline-block px-4 py-2.5 rounded-2xl backdrop-blur-sm ${
-                  msg.userId === user?._id 
-                    ? 'bg-chat-blue/80 text-white rounded-br-md border border-chat-blue-light/30 shadow-chat' 
+                  msg.userId === user?._id
+                    ? 'bg-chat-blue/80 text-white rounded-br-md border border-chat-blue-light/30 shadow-chat'
                     : 'bg-white/10 text-slate-100 rounded-bl-md border border-glass-border'
                 }`}>
                   {/* Reply Context */}
@@ -547,21 +547,21 @@ export default function ChatRoom() {
                       Replying to a message
                     </div>
                   )}
-                  
+
                   {/* Attachments */}
                   {msg.attachments?.map((att, i) => (
                     <div key={i} className="mb-2">
                       {att.type === 'image' ? (
-                        <img 
-                          src={assetUrl(att.url || att.previewUrl)} 
+                        <img
+                          src={assetUrl(att.url || att.previewUrl)}
                           alt={att.filename}
                           className="max-w-full rounded-lg cursor-pointer hover:opacity-90 transition-opacity border border-white/10"
                           onClick={() => window.open(assetUrl(att.url || att.previewUrl), '_blank')}
                         />
                       ) : (
-                        <a 
-                          href={assetUrl(att.url || att.previewUrl)} 
-                          target="_blank" 
+                        <a
+                          href={assetUrl(att.url || att.previewUrl)}
+                          target="_blank"
                           rel="noopener noreferrer"
                           className="flex items-center gap-2 p-3 bg-white/5 rounded-lg hover:bg-white/10 transition-colors border border-glass-border"
                         >
@@ -574,13 +574,13 @@ export default function ChatRoom() {
                       )}
                     </div>
                   ))}
-                  
+
                   {/* Text Content */}
                   {msg.content && (
                     <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                   )}
                 </div>
-                
+
                 {/* Message Actions (Three Dots Menu) */}
                 <div className={`flex items-center gap-1 mt-1 ${msg.userId === user?._id ? 'justify-end' : ''}`}>
                   {/* Reactions */}
@@ -602,7 +602,7 @@ export default function ChatRoom() {
                       ))}
                     </div>
                   )}
-                  
+
                   {/* Three Dots Menu */}
                   <div className="relative">
                     <button
@@ -611,7 +611,7 @@ export default function ChatRoom() {
                     >
                       <MoreVertical size={14} />
                     </button>
-                    
+
                     {messageMenuOpen === msg._id && (
                       <div className="absolute bottom-full right-0 mb-2 w-48 bg-[#1e293b] border border-glass-border rounded-xl shadow-2xl z-50 overflow-hidden">
                         <button
@@ -646,7 +646,7 @@ export default function ChatRoom() {
                     )}
                   </div>
                 </div>
-                
+
                 {/* Emoji Picker for Reactions */}
                 {showEmojiPicker === msg._id && (
                   <div className="flex gap-1 mt-2 p-2 bg-[#1e293b]/90 backdrop-blur-sm rounded-lg border border-glass-border">
@@ -664,7 +664,7 @@ export default function ChatRoom() {
                     ))}
                   </div>
                 )}
-                
+
                 {/* Thread/Replies */}
                 {msg.replies?.length > 0 && (
                   <div className="mt-2">
@@ -676,7 +676,7 @@ export default function ChatRoom() {
                       {msg.replyCount} repl{msg.replyCount === 1 ? 'y' : 'ies'}
                       {expandedThreads[msg._id] ? <Minus size={12} /> : <Plus size={12} />}
                     </button>
-                    
+
                     {expandedThreads[msg._id] && (
                       <div className="mt-2 ml-4 pl-4 border-l-2 border-glass-border space-y-3">
                         {msg.replies.map(reply => (
@@ -686,8 +686,8 @@ export default function ChatRoom() {
                             </div>
                             <div className={`flex-1 ${reply.userId === user?._id ? 'text-right' : ''}`}>
                               <div className={`inline-block px-3 py-1.5 rounded-lg text-xs backdrop-blur-sm ${
-                                reply.userId === user?._id 
-                                  ? 'bg-chat-blue/60 text-white rounded-br-md' 
+                                reply.userId === user?._id
+                                  ? 'bg-chat-blue/60 text-white rounded-br-md'
                                   : 'bg-white/5 text-slate-200 rounded-bl-md border border-glass-border'
                               }`}>
                                 <p className="font-bold text-[10px] mb-0.5">{reply.username}</p>
@@ -706,14 +706,14 @@ export default function ChatRoom() {
               </div>
             </div>
           ))}
-          
+
           {/* Typing Indicator */}
           {typingUsers.length > 0 && (
             <div className="text-[10px] text-slate-400 italic pl-12">
               {typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing...
             </div>
           )}
-          
+
           <div ref={messagesEndRef} />
         </main>
 
@@ -739,8 +739,8 @@ export default function ChatRoom() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     {selectedAttachment.type === 'image' && previewUrl ? (
-                      <img 
-                        src={previewUrl} 
+                      <img
+                        src={encodeURI(previewUrl)}
                         alt={selectedAttachment.filename}
                         className="w-12 h-12 rounded-lg object-cover border border-glass-border"
                       />
@@ -764,12 +764,12 @@ export default function ChatRoom() {
                 </div>
               </div>
             )}
-            
+
             {/* Input Row */}
             <div className="flex gap-2 sm:gap-3">
               {/* File Upload */}
               <div className="relative">
-                <button 
+                <button
                   type="button"
                   onClick={() => setShowFileUpload(!showFileUpload)}
                   className="p-2.5 hover:bg-white/10 rounded-full transition-colors text-slate-400 hover:text-chat-blue-light"
@@ -777,7 +777,7 @@ export default function ChatRoom() {
                 >
                   <Paperclip className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
-                
+
                 {showFileUpload && (
                   <div className="absolute bottom-full left-0 mb-2 bg-[#1e293b] border border-glass-border rounded-xl shadow-2xl p-2 z-50 min-w-[160px]">
                     <input
@@ -804,7 +804,7 @@ export default function ChatRoom() {
                   </div>
                 )}
               </div>
-              
+
               {/* Message Input */}
               <input
                 type="text"
@@ -813,7 +813,7 @@ export default function ChatRoom() {
                 placeholder={`Message #${DEFAULT_ROOMS.find(r => r.id === selectedRoom)?.name}...`}
                 className="flex-1 bg-white/5 border border-glass-border rounded-full px-4 sm:px-5 py-2.5 sm:py-3 text-sm outline-none focus:border-chat-blue transition-colors placeholder:text-slate-500"
               />
-              
+
               {/* Send Button */}
               <button
                 type="submit"
@@ -823,7 +823,7 @@ export default function ChatRoom() {
                 <Send className="w-4 h-4 text-white" />
               </button>
             </div>
-            
+
             {/* Error Message */}
             {error && (
               <p className="mt-2 text-red-400 text-xs text-center">{error}</p>

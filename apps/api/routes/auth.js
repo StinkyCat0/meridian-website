@@ -44,9 +44,12 @@ const handoffLimiter = sharedRateLimit({
   legacyHeaders: false,
   skip: () => process.env.RATE_LIMIT_DISABLED === "true",
 });
-const profileLimiter = rateLimit({
+const profileLimiter = sharedRateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
-  max: 120,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
 });
 
 const FORGOT_PASSWORD_MESSAGE =

@@ -23,7 +23,13 @@ const router = express.Router();
 
 // 20 uploads per IP per 10 minutes (the limiter self-disables in tests/dev).
 const uploadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
-const chatLimiter = rateLimit({ windowMs: 60 * 1000, max: 240 });
+const chatLimiter = expressRateLimit({
+  windowMs: 60 * 1000,
+  limit: 240,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
+});
 const messageDeleteLimiter = expressRateLimit({
   windowMs: 60 * 1000,
   limit: 120,
