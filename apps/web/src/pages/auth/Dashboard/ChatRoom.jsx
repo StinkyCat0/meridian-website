@@ -1,5 +1,5 @@
 // src/pages/auth/Dashboard/ChatRoom.jsx - Enhanced Chat with Hover Sidebar, Threading, Glass UI
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { motion } from 'framer-motion'; // ← Required for <motion.aside>
@@ -48,9 +48,9 @@ export default function ChatRoom() {
   // Compute effective sidebar state: expanded if manually open OR hovering
   const isSidebarExpanded = sidebarOpen || isHoveringSidebar;
 
-  const scrollToBottom = () => {
+  const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  }, []);
 
   const formatTime = (date) => {
     return new Date(date).toLocaleTimeString('en-US', { 
@@ -74,7 +74,7 @@ export default function ChatRoom() {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
 
-  const connectSocket = (token, userData) => {
+  const connectSocket = useCallback((token, userData) => {
     socketRef.current = io(socketOrigin(), {
       auth: { token },
       transports: ['websocket'],
@@ -128,9 +128,9 @@ export default function ChatRoom() {
         setMessages(prev => prev.map(m => m._id === messageId ? { ...m, reactions } : m));
       }
     });
-  };
+  }, [scrollToBottom, selectedRoom]);
 
-  const fetchMessages = async (token, roomId) => {
+  const fetchMessages = useCallback(async (token, roomId) => {
     try {
       const res = await fetch(apiUrl(`/chat/${roomId}/messages?includeReplies=true`), {
         headers: { 'Authorization': `Bearer ${token}` }
@@ -140,10 +140,10 @@ export default function ChatRoom() {
         setMessages(data);
         scrollToBottom();
       }
-    } catch (err) {
+    } catch {
       setError('Failed to load messages');
     }
-  };
+  }, [scrollToBottom]);
 
   useEffect(() => {
     const token = getToken();
@@ -183,7 +183,7 @@ export default function ChatRoom() {
         socketRef.current.disconnect();
       }
     };
-  }, [navigate, selectedRoom]);
+  }, [connectSocket, fetchMessages, navigate, selectedRoom]);
 
   const uploadAttachment = async (file, token) => {
     const formData = new FormData();

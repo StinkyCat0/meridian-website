@@ -1,6 +1,6 @@
 // src/pages/corrowear/pages/Home.jsx — CORROWEAR (No AI References)
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, useInView } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Sparkles, ShoppingBag, ArrowRight, X, Plus, Minus, 
   Palette, Ruler, MessageCircle, Heart, Share2, 
@@ -78,8 +78,6 @@ const CorroWearHome = () => {
   const [previewMode, setPreviewMode] = useState(false);
   
   const chatEndRef = useRef(null);
-  const outfitRef = useRef(null);
-  const isOutfitInView = useInView(outfitRef, { amount: 0.1 });
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [corrosellStep, userInput]);
 
@@ -373,7 +371,7 @@ const CorroWearHome = () => {
       </section>
 
       {/* OUTFIT BUILDER & PRICING */}
-      <section ref={outfitRef} className="py-20 sm:py-32 px-4 sm:px-6 bg-[#141414] border-y border-white/5">
+      <section className="py-20 sm:py-32 px-4 sm:px-6 bg-[#141414] border-y border-white/5">
         <div className="max-w-7xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-8 sm:gap-12 lg:gap-16 items-start">
             {/* Visual Outfit Preview */}
