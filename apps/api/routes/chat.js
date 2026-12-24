@@ -23,6 +23,13 @@ const router = express.Router();
 
 // 20 uploads per IP per 10 minutes (the limiter self-disables in tests/dev).
 const uploadLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
+const chatLimiter = expressRateLimit({
+  windowMs: 60 * 1000,
+  limit: 240,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => process.env.RATE_LIMIT_DISABLED === "true",
+});
 const messageDeleteLimiter = expressRateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -109,7 +116,7 @@ function requireChatAccess(req, res, next) {
   return next();
 }
 
-router.use(protect, requireChatAccess);
+router.use(chatLimiter, protect, requireChatAccess);
 
 function normalizeContent(value) {
   if (typeof value !== 'string') return null;
@@ -275,7 +282,7 @@ async function createMessage({ req, res, room, content, attachments, parentId })
 // ==================== ROOMS ====================
 
 // GET /api/chat/rooms - active rooms for the sidebar
-router.get('/rooms', async (_req, res) => {
+router.get('/rooms', chatLimiter, async (_req, res) => {
   const rooms = await ChatRoom.find({ archived: { $ne: true } }).sort({
     createdAt: 1,
     _id: 1,
@@ -284,7 +291,7 @@ router.get('/rooms', async (_req, res) => {
 });
 
 // POST /api/chat/rooms - create a room (admin only)
-router.post('/rooms', admin, async (req, res) => {
+router.post('/rooms', chatLimiter, admin, async (req, res) => {
   const { name, description, isReadOnly } = req.body || {};
 
   if (typeof name !== 'string' || name.trim().length === 0) {
@@ -308,7 +315,7 @@ router.post('/rooms', admin, async (req, res) => {
 });
 
 // PUT /api/chat/rooms/:id - update room metadata (admin only)
-router.put('/rooms/:id', admin, async (req, res) => {
+router.put('/rooms/:id', chatLimiter, admin, async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const room = await ChatRoom.findById(req.params.id);
@@ -342,7 +349,7 @@ router.put('/rooms/:id', admin, async (req, res) => {
 });
 
 // DELETE /api/chat/rooms/:id - archive a room, keeping its messages
-router.delete('/rooms/:id', admin, async (req, res) => {
+router.delete('/rooms/:id', chatLimiter, admin, async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const room = await ChatRoom.findById(req.params.id);
@@ -356,7 +363,7 @@ router.delete('/rooms/:id', admin, async (req, res) => {
 // ==================== MESSAGES ====================
 
 // GET /api/chat/:roomId/messages - top-level messages with their replies
-router.get('/:roomId/messages', async (req, res) => {
+router.get('/:roomId/messages', chatLimiter, async (req, res) => {
   if (!isObjectId(req.params.roomId)) return invalidId(res, 'roomId');
 
   const room = await ChatRoom.findById(req.params.roomId);
@@ -392,7 +399,7 @@ router.get('/:roomId/messages', async (req, res) => {
 });
 
 // POST /api/chat/:roomId/messages - post a message or reply
-router.post('/:roomId/messages', async (req, res) => {
+router.post('/:roomId/messages', chatLimiter, async (req, res) => {
   if (!isObjectId(req.params.roomId)) return invalidId(res, 'roomId');
 
   const room = await ChatRoom.findById(req.params.roomId);
@@ -428,7 +435,7 @@ router.post('/:roomId/messages', async (req, res) => {
 });
 
 // POST /api/chat/messages/:id/reply - reply using the parent message's room
-router.post('/messages/:id/reply', async (req, res) => {
+router.post('/messages/:id/reply', chatLimiter, async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const parent = await ChatMessage.findById(req.params.id);
@@ -464,7 +471,7 @@ router.post('/messages/:id/reply', async (req, res) => {
 });
 
 // PUT /api/chat/messages/:id - edit own message (admins may edit any)
-router.put('/messages/:id', async (req, res) => {
+router.put('/messages/:id', chatLimiter, async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const message = await ChatMessage.findById(req.params.id);
@@ -547,7 +554,7 @@ router.delete(
 );
 
 // POST /api/chat/messages/:id/react - toggle the current user's reaction
-router.post('/messages/:id/react', async (req, res) => {
+router.post('/messages/:id/react', chatLimiter, async (req, res) => {
   if (!isObjectId(req.params.id)) return invalidId(res);
 
   const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim() : '';
