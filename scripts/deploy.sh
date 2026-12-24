@@ -14,6 +14,9 @@
 #   MERIDIAN_WEBSITE_STATE_DIR  deploy state directory (default: /home/ssourin/meridian-website-data)
 #   ALLOW_CUSTOM_WEB_ROOT  set to 1 to allow a WEB_ROOT without "meridianstudios"
 #   ALLOW_NON_MAIN         set to 1 to deploy a non-main branch intentionally
+#   DEPLOY_LOCK            deploy lock path
+#                          (default: /home/ssourin/.meridian-website-deploy.lock)
+#   MERIDIAN_CI_DEPLOY     set by the SSH gateway when it already holds the lock
 #
 # The API is managed by deploy/pm2/ecosystem.config.cjs. If the live PM2
 # process still points at the pre-monorepo script, this script recreates it from
@@ -64,21 +67,46 @@ API_PORT="${PORT:-2000}"
 NGINX_CHECK_URL="${NGINX_CHECK_URL:-http://[::1]/}"
 WEB_HOST="${WEB_HOST:-meridianstudios.org}"
 STATE_DIR="${MERIDIAN_WEBSITE_STATE_DIR:-/home/ssourin/meridian-website-data}"
+DEPLOY_LOCK="${DEPLOY_LOCK:-/home/ssourin/.meridian-website-deploy.lock}"
 DIST="$ROOT/apps/web/dist"
 STAGE=""
 BACKUP=""
 BACKUP_CREATED=0
 METHOD="rsync"
+SERVED_ASSET_TMP=""
 
 cleanup() {
   if [ -n "$STAGE" ]; then
     rm -rf "$STAGE"
   fi
+  if [ -n "$SERVED_ASSET_TMP" ]; then
+    rm -f "$SERVED_ASSET_TMP"
+  fi
 }
 trap cleanup EXIT
 
-command -v npm >/dev/null 2>&1 || { echo "error: npm is not installed" >&2; exit 1; }
+for cmd in node npm git curl flock ss sha256sum cmp; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "error: $cmd is not installed" >&2
+    exit 1
+  fi
+done
 install -d -m 700 "$STATE_DIR"
+if [ "${MERIDIAN_CI_DEPLOY:-0}" != "1" ]; then
+  exec 9>"$DEPLOY_LOCK"
+  flock -n 9 || {
+    echo "error: another deployment is already running" >&2
+    exit 1
+  }
+fi
+
+# Dependency and build steps must not inherit production runtime secrets.
+unset NODE_ENV PORT HOST TRUST_PROXY JWT_SECRET JWT_EXPIRES_IN BCRYPT_ROUNDS \
+  MAX_LOGIN_ATTEMPTS LOCKOUT_DURATION_MS REQUIRE_EMAIL_VERIFICATION MONGO_URI \
+  FRONTEND_URL PUBLIC_API_URL CHAT_UPLOAD_QUOTA_BYTES CHAT_UPLOAD_RETENTION_MS \
+  CHAT_UPLOAD_CLEANUP_INTERVAL_MS EMAIL_ENABLED EMAIL_PROVIDER EMAIL_HOST \
+  EMAIL_PORT EMAIL_SECURE EMAIL_USER EMAIL_APP_PASSWORD EMAIL_FROM EMAIL_FROM_NAME \
+  CRM_INTAKE_URL CRM_INTAKE_SECRET CRM_TIMEOUT_MS CRM_URL STUDIO_API_TOKEN
 LOCK_HASH="$(sha256sum package-lock.json | awk '{print $1}')"
 LOCK_STATE="$STATE_DIR/.deploy-package-lock-sha256"
 if [ ! -d node_modules ] || [ ! -f "$LOCK_STATE" ] || [ "$(cat "$LOCK_STATE" 2>/dev/null || true)" != "$LOCK_HASH" ]; then
@@ -88,6 +116,12 @@ if [ ! -d node_modules ] || [ ! -f "$LOCK_STATE" ] || [ "$(cat "$LOCK_STATE" 2>/
     exit 1
   fi
   printf '%s\n' "$LOCK_HASH" > "$LOCK_STATE"
+fi
+
+echo "==> Linting web app"
+if ! npm run lint; then
+  echo "error: web lint failed; live services were not touched" >&2
+  exit 1
 fi
 
 echo "==> Building web app"
@@ -113,14 +147,40 @@ if [ -z "$EXPECTED_ASSET" ]; then
   echo "error: could not identify the built web entry asset" >&2
   exit 1
 fi
+if [ ! -f "$STAGE/$EXPECTED_ASSET" ]; then
+  echo "error: staged entry asset $EXPECTED_ASSET is missing" >&2
+  exit 1
+fi
 
 if ! command -v pm2 >/dev/null 2>&1; then
   echo "error: pm2 is not installed; refusing to skip API reload and health verification" >&2
   exit 1
 fi
 PM2_AVAILABLE=1
-EXPECTED_SCRIPT="$(cd "$ROOT/apps/api" && pwd -P)/server.js"
+EXPECTED_CWD="$(cd "$ROOT/apps/api" && pwd -P)"
+EXPECTED_SCRIPT="$EXPECTED_CWD/server.js"
 ECOSYSTEM="$ROOT/deploy/pm2/ecosystem.config.cjs"
+
+read_pm2_state() {
+  pm2 jlist 2>/dev/null | node -e '
+    let raw = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => { raw += chunk; });
+    process.stdin.on("end", () => {
+      try {
+        const proc = JSON.parse(raw).find((entry) => entry.name === process.argv[1]);
+        if (!proc || !proc.pm2_env) return;
+        process.stdout.write([
+          proc.pm2_env.status || "",
+          proc.pm2_env.pm_exec_path || "",
+          proc.pm2_env.pm_cwd || "",
+        ].join("\t"));
+      } catch {
+        // Leave output empty; the caller fails closed on missing PM2 state.
+      }
+    });
+  ' "$1" || true
+}
 
 echo "==> Checking API and PM2 config syntax"
 node --check "$EXPECTED_SCRIPT"
@@ -190,21 +250,10 @@ else
 fi
 
 if [ "$PM2_AVAILABLE" = "1" ]; then
-  CURRENT_SCRIPT="$(
-    pm2 jlist 2>/dev/null | node -e '
-      let raw = "";
-      process.stdin.setEncoding("utf8");
-      process.stdin.on("data", (chunk) => { raw += chunk; });
-      process.stdin.on("end", () => {
-        try {
-          const proc = JSON.parse(raw).find((entry) => entry.name === process.argv[1]);
-          process.stdout.write((proc && proc.pm2_env && proc.pm2_env.pm_exec_path) || "");
-        } catch {
-          process.stdout.write("");
-        }
-      });
-    ' "$PM2_NAME" || true
-  )" || true
+  PM2_STATE="$(read_pm2_state "$PM2_NAME")"
+  CURRENT_STATUS="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $1}')"
+  CURRENT_SCRIPT="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $2}')"
+  CURRENT_CWD="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $3}')"
 
   if [ "$CURRENT_SCRIPT" = "$EXPECTED_SCRIPT" ]; then
     echo "==> Reloading PM2 process $PM2_NAME"
@@ -243,6 +292,34 @@ if [ "$PM2_AVAILABLE" = "1" ]; then
     exit 1
   fi
 
+  echo "==> Verifying PM2 process state"
+  PM2_STATE="$(read_pm2_state "$PM2_NAME")"
+  AFTER_STATUS="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $1}')"
+  AFTER_SCRIPT="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $2}')"
+  AFTER_CWD="$(printf '%s' "$PM2_STATE" | awk -F '\t' '{print $3}')"
+  if [ "$AFTER_STATUS" != "online" ] ||
+    [ "$AFTER_SCRIPT" != "$EXPECTED_SCRIPT" ] ||
+    [ "$AFTER_CWD" != "$EXPECTED_CWD" ]; then
+    echo "error: PM2 process $PM2_NAME did not verify (status=${AFTER_STATUS:-missing}, script=${AFTER_SCRIPT:-missing}, cwd=${AFTER_CWD:-missing})" >&2
+    restore_web
+    exit 1
+  fi
+
+  echo "==> Verifying API port ${API_PORT} is loopback-only"
+  LISTENERS="$(ss -ltnH "( sport = :${API_PORT} )" 2>/dev/null || true)"
+  if [ -z "$LISTENERS" ]; then
+    echo "error: no listener found on API port ${API_PORT}" >&2
+    restore_web
+    exit 1
+  fi
+  if printf '%s\n' "$LISTENERS" | awk '{print $4}' |
+    grep -Ev '^(127\.0\.0\.1|\[::1\]):' >/dev/null; then
+    echo "error: API port ${API_PORT} is not loopback-only:" >&2
+    printf '%s\n' "$LISTENERS" >&2
+    restore_web
+    exit 1
+  fi
+
   if ! pm2 save >/dev/null 2>&1; then
     echo "warning: pm2 save failed; the process may not be restored after reboot" >&2
   fi
@@ -256,6 +333,21 @@ SERVED_HTML="$(curl --noproxy '*' -g -fsS --max-time 3 \
   -H "Host: ${WEB_HOST}" "$NGINX_CHECK_URL" 2>/dev/null || true)"
 if ! printf '%s' "$SERVED_HTML" | grep -Fq "$EXPECTED_ASSET"; then
   echo "error: nginx did not serve the new entry asset $EXPECTED_ASSET" >&2
+  restore_web
+  exit 1
+fi
+
+echo "==> Verifying nginx serves the matching built asset"
+SERVED_ASSET_TMP="$(mktemp)"
+if ! curl --noproxy '*' -g -fsS --max-time 5 \
+  -H "Host: ${WEB_HOST}" "${NGINX_CHECK_URL%/}/${EXPECTED_ASSET}" \
+  -o "$SERVED_ASSET_TMP"; then
+  echo "error: nginx did not return the new entry asset $EXPECTED_ASSET" >&2
+  restore_web
+  exit 1
+fi
+if ! cmp -s "$STAGE/$EXPECTED_ASSET" "$SERVED_ASSET_TMP"; then
+  echo "error: served entry asset $EXPECTED_ASSET does not match the staged build" >&2
   restore_web
   exit 1
 fi

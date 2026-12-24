@@ -400,14 +400,19 @@ Or use the repository script. Its defaults already match the live host:
 WEB_ROOT=/usr/share/nginx/meridianstudios.org PM2_NAME=meridian-backend npm run deploy
 ```
 
-`scripts/deploy.sh` builds the SPA, verifies the staged `index.html`, backs up the previous web
-root, publishes with rsync (or a directory swap fallback), reloads the PM2 process, checks the
-loopback API health body (`status: ok`, `database: up`), and verifies nginx serves the built entry
-asset. If the live process still points at the pre-monorepo `backend/server.js` path, it deletes and
-recreates it from `deploy/pm2/ecosystem.config.cjs` only after both files pass `node --check`. It
-never touches nginx config, runs migrations, or reads `.env`; dependencies are reinstalled only
-when `package-lock.json` changes. A failed publish or health/asset check restores the previous web
-root.
+`scripts/deploy.sh` takes the shared host deploy lock (unless the SSH gateway already holds it),
+unsets production runtime secrets before dependency/build steps, lints and builds the SPA, verifies
+the staged `index.html` and entry asset, backs up the previous web root, and publishes with rsync
+(or a directory swap fallback). It then reloads the PM2 process, checks the loopback API health
+body (`status: ok`, `database: up`), verifies the PM2 process is `online` with the expected
+script/cwd, confirms port `2000` is bound only on loopback, and verifies nginx serves the built
+entry asset with bytes matching the staged build. If the live process still points at the
+pre-monorepo `backend/server.js` path, it deletes and recreates it from
+`deploy/pm2/ecosystem.config.cjs` only after both files pass `node --check`. It never touches nginx
+config, runs migrations, or reads `.env`; dependencies are reinstalled only when
+`package-lock.json` changes. A failed publish or health/asset check restores the previous web
+root. API rollback still requires checking out the previous `main` SHA and running the manual
+rollback procedure below because the API runs directly from source.
 
 ### GitHub Actions deploy
 
@@ -426,7 +431,8 @@ Required secrets in the repository's `production` environment:
 These four values are stored as environment secrets on the repository's `production` environment,
 not as repository-wide secrets. Rotate them in **Settings → Environments → production → Environment
 secrets**; values are never written to Git or deployment logs. The production checkout must have a
-clean tracked working tree before the workflow runs.
+clean tracked working tree before the workflow runs. A dirty checkout or a non-`main` branch makes
+the gateway fail closed before it fetches, merges, or touches the live service.
 
 The host side uses `/home/ssourin/.ssh/meridian-deploy-gateway.sh website`, installed from
 `deploy/ci/ssh-deploy-gateway.sh`, with `authorized_keys`:
@@ -440,11 +446,16 @@ The workflow pins the cloudflared version and SHA-256 digest, connects through
 `deploy <sha>`. The forced-command gateway accepts no other command, rejects a SHA that is not
 the current `origin/main`, disables local hooks during its fast-forward, and runs
 `scripts/deploy.sh`. It never uses `StrictHostKeyChecking=no` or `ssh-keyscan` and never exposes
-port 22 publicly. nginx configuration remains a separate reviewed host operation.
+port 22 publicly. The gateway holds `/home/ssourin/.meridian-website-deploy.lock`; manual
+`scripts/deploy.sh` runs use the same lock, so a CI deploy and a manual deploy cannot race. The
+deploy job runs only after the required `CI` workflow succeeds on `main`; nginx configuration
+remains a separate reviewed host operation.
 
-If a deploy fails, the previous web root is retained at `/usr/share/nginx/meridianstudios.org.backup-*`.
-To roll back API code, check out the previous SHA from `main`, rebuild/reload, or run the manual
-rollback commands below. The host workspace is not automatically reset on failure.
+If a deploy fails, the previous web root is retained at `/usr/share/nginx/meridianstudios.org.backup-*`
+and the script restores it on publish, PM2, loopback, or asset-verification failures. To roll back
+API code, check out the previous SHA from `main`, rebuild/reload, or run the manual rollback
+commands below. The host workspace is not automatically reset on failure. Inspect the deploy log
+before retrying; never bypass the gateway or edit nginx config as part of an automatic deploy.
 
 ## Rollback
 
