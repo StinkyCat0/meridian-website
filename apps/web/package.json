@@ -13,7 +13,7 @@
     "clsx": "^2.1.1",
     "framer-motion": "^14.13.0",
     "lucide-react": "^0.474.0",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.8",
     "socket.io-client": "^4.8.3",
